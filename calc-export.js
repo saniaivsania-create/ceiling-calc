@@ -1,5 +1,5 @@
 // ==========================================================================
-// ПОТОЛОК ЗАМЕР PRO — РАСЧЁТ СМЕТЫ И ЭКСПОРТ (calc-export.js)
+// eMiMax потолки — РАСЧЁТ СМЕТЫ И ЭКСПОРТ (calc-export.js)
 // ==========================================================================
 
 let lastEstimateText = '';
@@ -150,7 +150,6 @@ function performCalculation() {
         
         if (typeof isTabMode !== 'undefined' && isTabMode && typeof switchTab === 'function') switchTab('estimate');
         
-        // ЗАПУСКАЕМ СВОДКУ
         buildGlobalSummary();
         showToast('Смета успешно рассчитана!', 'success');
     } catch (err) {
@@ -348,10 +347,7 @@ function calculateActiveRoomDetails(globalTotal) {
     if (cPipes > 0) lastBreakdownItems.push({ title: 'Обход труб', sub: `${cPipes} шт. × ${pPipe} ₽`, val: `${costPipes.toLocaleString()} ₽` });
     if (cLightLines > 0) lastBreakdownItems.push({ title: 'Световые линии', sub: `${cLightLines} м.п. × ${pLightLines} ₽`, val: `${costLightLines.toLocaleString()} ₽` });
     if (cTrack > 0) lastBreakdownItems.push({ title: 'Трековая система', sub: `${cTrack} м.п. × ${pTrack} ₽`, val: `${costTrack.toLocaleString()} ₽` });
-    
-    // ИСПРАВЛЕНИЕ БАГА: Убрали опечатку, на которую жаловался гугл-анализатор
     if (cNiche > 0) lastBreakdownItems.push({ title: 'Скрытая ниша ПК-5', sub: `${cNiche} м.п. × ${pNiche} ₽`, val: `${costNiche.toLocaleString()} ₽` });
-    
     if (cShadow > 0) lastBreakdownItems.push({ title: 'Теневой / Парящий профиль', sub: `${cShadow} м.п. × ${pShadow} ₽`, val: `${costShadow.toLocaleString()} ₽` });
     if (custom1 > 0) lastBreakdownItems.push({ title: name1, sub: 'Доп. работа', val: `${custom1.toLocaleString()} ₽` });
     if (custom2 > 0) lastBreakdownItems.push({ title: name2, sub: 'Доп. работа', val: `${custom2.toLocaleString()} ₽` });
@@ -1103,13 +1099,9 @@ function buildGlobalSummary() {
     let cLights = 0, cChand = 0, cCornice = 0, cPipes = 0;
     let cLines = 0, cTrack = 0, cNiche = 0, cShadow = 0;
     let tAngles = 0, tHatchAngles = 0;
-    
-    // ИСПРАВЛЕНИЕ: Добавили переменные для сбора доп. работ со всех комнат
     let tCustom1 = 0, tCustom2 = 0;
     let nameCustom1 = 'Доп. работа 1', nameCustom2 = 'Доп. работа 2';
-    
     let totalObjCost = 0;
-    
     let roomsDetails = [];
 
     rooms.forEach((r, idx) => {
@@ -1161,7 +1153,6 @@ function buildGlobalSummary() {
         cNiche += (parseFloat(r.countNiche) || 0);
         cShadow += (parseFloat(r.countShadow) || 0);
 
-        // ИСПРАВЛЕНИЕ: Суммируем доп. работы со всех комнат и сохраняем их названия
         let c1 = parseFloat(r.customPrice1) || 0;
         let c2 = parseFloat(r.customPrice2) || 0;
         tCustom1 += c1;
@@ -1193,14 +1184,11 @@ function buildGlobalSummary() {
     if (cTrack > 0) html += `<div class="breakdown-row"><div class="breakdown-label"><span>Треки</span></div><div class="breakdown-val">${cTrack.toFixed(1)} м.п.</div></div>`;
     if (cNiche > 0) html += `<div class="breakdown-row"><div class="breakdown-label"><span>Ниши ПК-5</span></div><div class="breakdown-val">${cNiche.toFixed(1)} м.п.</div></div>`;
     if (cShadow > 0) html += `<div class="breakdown-row"><div class="breakdown-label"><span>Теневой профиль</span></div><div class="breakdown-val">${cShadow.toFixed(1)} м.п.</div></div>`;
-    
-    // ИСПРАВЛЕНИЕ: Выводим доп. работы в итоговую верстку Сводки
     if (tCustom1 > 0) html += `<div class="breakdown-row"><div class="breakdown-label"><span>${nameCustom1}</span></div><div class="breakdown-val">${tCustom1.toLocaleString()} ₽</div></div>`;
     if (tCustom2 > 0) html += `<div class="breakdown-row"><div class="breakdown-label"><span>${nameCustom2}</span></div><div class="breakdown-val">${tCustom2.toLocaleString()} ₽</div></div>`;
 
     document.getElementById('globalSummaryContainer').innerHTML = html;
     
-    // ВАЖНО: Показываем блок с суммой и кнопку телеграма
     const totalWrapper = document.getElementById('globalTotalWrapper');
     if(totalWrapper) totalWrapper.style.display = 'flex';
     document.getElementById('globalTotalValue').innerText = Math.round(totalObjCost).toLocaleString() + ' ₽';
@@ -1229,11 +1217,8 @@ function buildGlobalSummary() {
         (cTrack > 0 ? `• Треки: ${cTrack.toFixed(1)} м.п.\n` : '') +
         (cNiche > 0 ? `• Ниши ПК-5: ${cNiche.toFixed(1)} м.п.\n` : '') +
         (cShadow > 0 ? `• Теневой: ${cShadow.toFixed(1)} м.п.\n` : '') +
-        
-        // ИСПРАВЛЕНИЕ: Добавляем доп. работы в текст для Telegram
         (tCustom1 > 0 ? `• ${nameCustom1}: ${tCustom1.toLocaleString()} ₽\n` : '') +
         (tCustom2 > 0 ? `• ${nameCustom2}: ${tCustom2.toLocaleString()} ₽\n` : '') +
-        
         `──────────────────\n` +
         `🚪 ПОМЕЩЕНИЯ (${roomsDetails.length} шт):\n` +
         roomsDetails.join('\n') + `\n` +
@@ -1254,4 +1239,176 @@ function shareGlobalSummary() {
         });
     }
     window.location.href = "tg://";
+}
+
+// ==========================================================================
+// УНИВЕРСАЛЬНАЯ ВЫГРУЗКА ЗАКАЗА ДЛЯ 1С (CSV UTF-8 BOM, разделитель ;)
+// ==========================================================================
+function exportTo1C() {
+    if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
+    if (typeof rooms === 'undefined' || !rooms.length) {
+        showToast('Нет комнат для выгрузки!', 'error');
+        return;
+    }
+
+    const validRooms = rooms.filter(r => r && r.points && r.points.length >= 3);
+    if (validRooms.length === 0) {
+        showToast('Сначала начертите хотя бы одну комнату и рассчитайте смету!', 'error');
+        return;
+    }
+
+    closeExportSheet();
+
+    const csvEsc = (val) => {
+        const s = String(val ?? '').replace(/\r?\n/g, ' ').trim();
+        return (s.includes(';') || s.includes('"')) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const fmtNum = (n, dec = 2) => Number(n || 0).toFixed(dec).replace('.', ',');
+
+    const pCanvas = parseFloat(document.getElementById('priceCanvas')?.value) || 0;
+    const pProfile = parseFloat(document.getElementById('priceProfile')?.value) || 0;
+    const pInsert = parseFloat(document.getElementById('priceInsert')?.value) || 0;
+    const pHatch = parseFloat(document.getElementById('priceHatch')?.value) || 0;
+    const pAngle = parseFloat(document.getElementById('priceAngle')?.value) || 0;
+    const pLight = parseFloat(document.getElementById('priceLight')?.value) || 0;
+    const pChandelier = parseFloat(document.getElementById('priceChandelier')?.value) || 0;
+    const pCornice = parseFloat(document.getElementById('priceCornice')?.value) || 0;
+    const pPipe = parseFloat(document.getElementById('pricePipe')?.value) || 0;
+    const pLightLines = parseFloat(document.getElementById('priceLightLines')?.value) || 0;
+    const pTrack = parseFloat(document.getElementById('priceTrack')?.value) || 0;
+    const pNiche = parseFloat(document.getElementById('priceNiche')?.value) || 0;
+    const pShadow = parseFloat(document.getElementById('priceShadow')?.value) || 0;
+
+    let specRows = [];
+    let techRows = [];
+    let grandTotal = 0;
+
+    validRooms.forEach((r) => {
+        const roomName = r.title || 'Комната';
+        const scale = r.scale || 2.5;
+        const grossArea = calculatePolygonAreaM2(r.points, scale);
+
+        let perimM = 0;
+        let wallParts = [];
+        for (let i = 0; i < r.points.length; i++) {
+            const p1 = r.points[i];
+            const p2 = r.points[(i + 1) % r.points.length];
+            let valCm = r.walls && r.walls[i] ? parseInt(r.walls[i], 10) : 0;
+            if (!valCm || isNaN(valCm)) {
+                valCm = Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y) * scale);
+            }
+            perimM += valCm / 100;
+            wallParts.push(`${p1.label || i + 1}-${p2.label || (i + 1) % r.points.length + 1}: ${valCm} см`);
+        }
+
+        let innerArea = 0, innerPerim = 0, innerCorners = 0;
+        (r.innerElements || []).forEach(el => {
+            const m = getInnerElementMetrics(el, scale);
+            innerArea += m.areaM2;
+            innerPerim += m.perimM;
+            innerCorners += m.cornersCount;
+        });
+
+        let netArea = grossArea;
+        if ((r.innerElements || []).length > 0 && r.hatchSubtractArea !== false) {
+            netArea = Math.max(0.1, grossArea - innerArea);
+        }
+
+        const extraAngles = r.points.length > 4 ? r.points.length - 4 : 0;
+        const cInsert = r.useInsert ? (Math.round(perimM * 10) / 10) : (parseFloat(r.countInsert) || 0);
+        const pHatchAngle = r.priceHatchAngle || parseFloat(document.getElementById('priceHatchAngle')?.value) || 150;
+
+        const addRow = (name, unit, qty, price, sumOverride = null) => {
+            if (!qty || qty <= 0) return;
+            const sum = sumOverride !== null ? Math.round(sumOverride) : Math.round(qty * price);
+            grandTotal += sum;
+            specRows.push([
+                csvEsc(roomName),
+                csvEsc(name),
+                csvEsc(unit),
+                fmtNum(qty, unit === 'шт' ? 0 : 2),
+                fmtNum(price, 2),
+                fmtNum(sum, 2)
+            ].join(';'));
+        };
+
+        addRow('Полотно ПВХ', 'м2', netArea, pCanvas);
+        addRow('Багет / профиль стеновой', 'пог.м', perimM, pProfile);
+        addRow('Вставка по периметру', 'пог.м', cInsert, pInsert);
+        addRow('Профиль / брус внутренних коробов', 'пог.м', innerPerim, pHatch);
+        addRow('Доп. углы комнаты (>4)', 'шт', extraAngles, pAngle);
+        if (r.useHatchAngles && innerCorners > 0) {
+            addRow('Углы коробов и люков', 'шт', innerCorners, pHatchAngle);
+        }
+        addRow('Светильники', 'шт', parseFloat(r.countLights) || 0, pLight);
+        addRow('Люстра', 'шт', parseFloat(r.countChandeliers) || 0, pChandelier);
+        addRow('Карниз', 'пог.м', parseFloat(r.countCornice) || 0, pCornice);
+        addRow('Обход труб', 'шт', parseFloat(r.countPipes) || 0, pPipe);
+        addRow('Световые линии', 'пог.м', parseFloat(r.countLightLines) || 0, pLightLines);
+        addRow('Трековая система', 'пог.м', parseFloat(r.countTrack) || 0, pTrack);
+        addRow('Скрытая ниша ПК-5', 'пог.м', parseFloat(r.countNiche) || 0, pNiche);
+        addRow('Теневой / парящий профиль', 'пог.м', parseFloat(r.countShadow) || 0, pShadow);
+
+        const c1 = parseFloat(r.customPrice1) || 0;
+        if (c1 > 0) addRow(r.customName1 || 'Доп. работа 1', 'шт', 1, c1, c1);
+        const c2 = parseFloat(r.customPrice2) || 0;
+        if (c2 > 0) addRow(r.customName2 || 'Доп. работа 2', 'шт', 1, c2, c2);
+
+        let diagParts = [];
+        (r.customDiagonals || []).forEach(cd => {
+            const pA = r.points[cd.fromIdx], pB = r.points[cd.toIdx];
+            if (pA && pB) {
+                const lenCm = cd.lenCm ? Math.round(cd.lenCm) : Math.round(Math.hypot(pB.x - pA.x, pB.y - pA.y) * scale);
+                diagParts.push(`${pA.label}-${pB.label}: ${lenCm} см`);
+            }
+        });
+
+        techRows.push(`${csvEsc(roomName)};Стены (см);${csvEsc(wallParts.join(', '))}`);
+        if (diagParts.length > 0) {
+            techRows.push(`${csvEsc(roomName)};Диагонали (см);${csvEsc(diagParts.join(', '))}`);
+        }
+    });
+
+    const clientName = document.getElementById('clientName')?.value.trim() || 'Заказчик';
+    const clientAddr = document.getElementById('clientAddress')?.value.trim() || 'Не указан';
+    const clientPhone = document.getElementById('clientPhone')?.value.trim() || '';
+    const clientDate = document.getElementById('clientDate')?.value || new Date().toLocaleDateString('ru-RU');
+
+    const csvLines = [
+        `ЗАКАЗ НА НАТЯЖНЫЕ ПОТОЛКИ (eMiMax потолки)`,
+        `Дата замера;${csvEsc(clientDate)}`,
+        `Клиент;${csvEsc(clientName)}`,
+        `Телефон;${csvEsc(clientPhone)}`,
+        `Адрес объекта;${csvEsc(clientAddr)}`,
+        `Общая сумма заказа (руб);${fmtNum(grandTotal, 2)}`,
+        ``,
+        `Помещение;Наименование;Ед. изм.;Количество;Цена;Сумма`,
+        ...specRows,
+        `ИТОГО;;;;;${fmtNum(grandTotal, 2)}`,
+        ``,
+        `ТЕХНИЧЕСКОЕ ПРИМЕЧАНИЕ ДЛЯ ЦЕХА (РАСКРОЙ БЕЗ УСАДКИ)`,
+        `Помещение;Параметр;Размеры`,
+        ...techRows
+    ];
+
+    const csvContent = '\uFEFF' + csvLines.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const safeName = clientName.replace(/[^\wа-яА-ЯёЁ]/gi, '_') || 'Client';
+    const fileName = `Zakaz_1C_${safeName}.csv`;
+
+    if (navigator.canShare) {
+        const file = new File([blob], fileName, { type: 'text/csv;charset=utf-8;' });
+        if (navigator.canShare({ files: [file] })) {
+            navigator.share({
+                files: [file],
+                title: `Заказ 1С — ${clientName}`,
+                text: `Спецификация заказа для 1С (${clientName})`
+            }).catch((err) => {
+                if (err.name !== 'AbortError') downloadBlobFile(blob, fileName);
+            });
+            return;
+        }
+    }
+
+    downloadBlobFile(blob, fileName);
 }
