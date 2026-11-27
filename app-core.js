@@ -420,15 +420,11 @@ function activateByCode() {
     let code = document.getElementById('licenseKeyInput').value.trim().toUpperCase();
     let reversedCode = code.split('').reverse().join('');
 
-    if (reversedCode === 'IOVS-777-PIV') { // VIP-777-SVOI
+    if (reversedCode === 'IOVS-777-PIV') { // Личный мастер-код
         grantAccess(3650, 'Вечный VIP-доступ успешно активирован!');
         return;
     }
-    if (reversedCode === '0051RAEY') { // YEAR1500
-        grantAccess(365, 'Подписка PRO на 1 год успешно активирована!');
-        return;
-    }
-    if (code === getExpectedLicenseKey(deviceId) || reversedCode === '005REMAZ' || reversedCode === '003REMAZ') {
+    if (code === getExpectedLicenseKey(deviceId)) {
         grantAccess(90, 'Подписка PRO на 3 месяца успешно активирована!');
     } else {
         showToast('Неверный ключ активации!', 'error');
@@ -1162,24 +1158,18 @@ function restoreDatabase(event) {
     reader.readAsText(file);
 }
 
-// --- СТАРТОВАЯ ИНИЦИАЛИЗАЦИЯ ПРИЛОЖЕНИЯ ---
+// --- ЕДИНАЯ СТАРТОВАЯ ИНИЦИАЛИЗАЦИЯ ПРИЛОЖЕНИЯ ---
 window.addEventListener('DOMContentLoaded', () => {
     loadSecurityState();
     if (typeof loadUserPrices === 'function') loadUserPrices();
     applyViewMode();
     applyTheme();
     renderRoomsBar();
-    loadChecklist();
 
-    const noteEl = document.getElementById('zamerNotebook');
-    if (noteEl) noteEl.value = localStorage.getItem(getNoteStorageKey()) || '';
-});
-
-// --- ЗАЩИТА ОТ ПОТЕРИ ДАННЫХ ПРИ СБРОСЕ КЭША (АВТОЗАГРУЗКА) ---
-window.addEventListener('DOMContentLoaded', () => {
-    setTimeout(() => {
-        if (typeof loadProjectFromLocalStorage === 'function') {
-            loadProjectFromLocalStorage();
-        }
-    }, 300);
+    const hasDraft = typeof loadProjectFromLocalStorage === 'function' ? loadProjectFromLocalStorage() : false;
+    if (!hasDraft) {
+        loadChecklist();
+        const noteEl = document.getElementById('zamerNotebook');
+        if (noteEl) noteEl.value = localStorage.getItem(getNoteStorageKey()) || '';
+    }
 });
