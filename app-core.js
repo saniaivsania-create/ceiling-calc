@@ -37,7 +37,6 @@ function closeCustomPrompt() {
     const modal = document.getElementById('customPromptModal');
     if (modal) modal.style.display = 'none';
     
-    // Если нажали отмену, безопасно передаем пустой результат для сброса состояния
     if (currentPromptCallback) {
         let cb = currentPromptCallback;
         currentPromptCallback = null;
@@ -49,16 +48,12 @@ function confirmCustomPrompt() {
     const inputEl = document.getElementById('promptInput');
     if (inputEl && currentPromptCallback) {
         let val = inputEl.value;
-        
-        // Сначала запоминаем функцию передачи
         let cb = currentPromptCallback; 
         currentPromptCallback = null;
         
-        // Закрываем окно
         const modal = document.getElementById('customPromptModal');
         if (modal) modal.style.display = 'none';
         
-        // Передаем введенную длину (напр. 190) в чертеж
         cb(val); 
     }
 }
@@ -76,7 +71,6 @@ function startJoystickMode() {
     isJoystickMode = true;
     if (typeof resetSketch === 'function') resetSketch();
     
-    // Ставим первую точку
     if (typeof points !== 'undefined') {
         points = [{ x: canvas.width / 2, y: canvas.height / 2, label: 'A' }];
         if (typeof isClosed !== 'undefined') isClosed = false;
@@ -106,7 +100,6 @@ function updateJoystickLabel() {
     if (!labelEl || typeof points === 'undefined' || points.length === 0) return;
     
     let currentLabel = points[points.length - 1].label;
-    // БЕЗОПАСНАЯ ГЕНЕРАЦИЯ СЛЕДУЮЩЕЙ БУКВЫ (защита от вылета за Z)
     let nextLabel = typeof getPointLabel === 'function' 
         ? getPointLabel(points.length) 
         : String.fromCharCode(65 + (points.length % 26));
@@ -191,7 +184,6 @@ function switchTab(tabName) {
 let isLightTheme = localStorage.getItem('_pz_theme') === 'light';
 
 function applyTheme() {
-    // ИСПРАВЛЕНИЕ БАГА: проверка существования кнопки темы
     let themeBtn = document.getElementById('themeToggleBtn');
     if (isLightTheme) {
         document.body.classList.add('light-theme');
@@ -232,10 +224,11 @@ function stepValue(inputId, delta, minVal, maxVal) {
     syncCurrentRoomState();
 }
 
-// --- ЛИЦЕНЗИРОВАНИЕ И БЕЗОПАСНОСТЬ (ЛИМИТ СТРОГО 2 ЗАМЕРА) ---
+// --- ЛИЦЕНЗИРОВАНИЕ, БЕЗОПАСНОСТЬ И ANTI-ROLLBACK CLOCK ---
 const MAX_FREE_ATTEMPTS = 2;
 const SUPPORT_EMAIL = "Prilojeniea-p-k@mail.ru";
 const SECRET_SALT = "EMIMAX_2026_500RUB";
+const CLOCK_ROLLBACK_TOLERANCE_MS = 5 * 60 * 1000; // 5 минут
 
 let deviceId = localStorage.getItem('_pz_dev_id');
 if (!deviceId) {
@@ -280,8 +273,35 @@ function syncIndexedDB(used, expireUntil) {
 
 let usedAttempts = 0;
 let subExpireUntil = 0;
+let isClockTampered = localStorage.getItem('_pz_clk_err') === '1' || getCookie('_pz_clk_err') === '1';
+
+function checkClockIntegrity() {
+    const now = Date.now();
+    const lsTs = parseInt(localStorage.getItem('_pz_last_ts') || '0', 10);
+    const ckTs = parseInt(getCookie('_pz_last_ts') || '0', 10);
+    const lastSeenTimestamp = Math.max(lsTs, ckTs);
+
+    if (lastSeenTimestamp > 0 && now < lastSeenTimestamp - CLOCK_ROLLBACK_TOLERANCE_MS) {
+        isClockTampered = true;
+        usedAttempts = MAX_FREE_ATTEMPTS;
+        subExpireUntil = 0;
+        localStorage.setItem('_pz_clk_err', '1');
+        setCookie('_pz_clk_err', '1');
+        saveSecurityState();
+        updateAttemptsUI();
+        return false;
+    }
+
+    if (!isClockTampered && now > lastSeenTimestamp) {
+        localStorage.setItem('_pz_last_ts', String(now));
+        setCookie('_pz_last_ts', String(now));
+    }
+
+    return !isClockTampered;
+}
 
 function isSubscriptionActive() {
+    if (!checkClockIntegrity()) return false;
     return Date.now() < subExpireUntil;
 }
 
@@ -303,6 +323,11 @@ function loadSecurityState() {
         subExpireUntil = candidateExp;
     }
 
+    if (!checkClockIntegrity()) {
+        usedAttempts = MAX_FREE_ATTEMPTS;
+        subExpireUntil = 0;
+    }
+
     if (window.indexedDB) {
         let req = indexedDB.open("ProZamerSecurityDB", 1);
         req.onupgradeneeded = (e) => {
@@ -322,7 +347,7 @@ function loadSecurityState() {
                         usedAttempts = MAX_FREE_ATTEMPTS;
                     }
 
-                    if ((getReq.result.expireUntil || 0) > subExpireUntil) {
+                    if (!isClockTampered && (getReq.result.expireUntil || 0) > subExpireUntil) {
                         subExpireUntil = getReq.result.expireUntil;
                     }
                     saveSecurityState();
@@ -347,7 +372,12 @@ function saveSecurityState() {
 function updateAttemptsUI() {
     const counter = document.getElementById('attemptsCounter');
     if (!counter) return;
-    if (isSubscriptionActive()) {
+    if (isClockTampered) {
+        counter.innerText = 'Сбой времени';
+        counter.style.color = 'var(--danger)';
+        return;
+    }
+    if (Date.now() < subExpireUntil) {
         let daysLeft = Math.ceil((subExpireUntil - Date.now()) / (1000 * 60 * 60 * 24));
         counter.innerText = daysLeft > 1000 ? `PRO Безлимит` : `PRO (${daysLeft} дн.)`;
         counter.style.color = 'var(--success)';
@@ -370,7 +400,14 @@ function getExpectedLicenseKey(devId) {
 }
 
 function grantAccess(days, message) {
-    subExpireUntil = Date.now() + (days * 24 * 60 * 60 * 1000);
+    const now = Date.now();
+    isClockTampered = false;
+    localStorage.removeItem('_pz_clk_err');
+    setCookie('_pz_clk_err', '0');
+    localStorage.setItem('_pz_last_ts', String(now));
+    setCookie('_pz_last_ts', String(now));
+
+    subExpireUntil = now + (days * 24 * 60 * 60 * 1000);
     saveSecurityState();
     updateAttemptsUI();
     const modal = document.getElementById('paywallModal');
@@ -381,9 +418,6 @@ function grantAccess(days, message) {
 
 function activateByCode() {
     let code = document.getElementById('licenseKeyInput').value.trim().toUpperCase();
-    
-    // ИСПРАВЛЕНИЕ УЯЗВИМОСТИ: Скрываем коды от простого поиска. 
-    // Коды проверяются в перевернутом виде (задом наперед).
     let reversedCode = code.split('').reverse().join('');
 
     if (reversedCode === 'IOVS-777-PIV') { // VIP-777-SVOI
@@ -693,6 +727,14 @@ function deleteCurrentRoom() {
 
 let currentLoadedProjectId = null;
 
+function getNoteStorageKey() {
+    return currentLoadedProjectId ? `_pz_note_${currentLoadedProjectId}` : '_pz_note_draft';
+}
+
+function getChecklistStorageKey() {
+    return currentLoadedProjectId ? `_pz_chk_${currentLoadedProjectId}` : '_pz_chk_draft';
+}
+
 function startNewProject() {
     currentLoadedProjectId = null;
     document.getElementById('clientName').value = '';
@@ -700,12 +742,12 @@ function startNewProject() {
     document.getElementById('clientPhone').value = '';
     document.getElementById('clientDate').value = '';
 
-    // Сбрасываем блокнот и чек-лист под нового клиента
+    // Сбрасываем блокнот и чек-лист под новый черновик
     const noteEl = document.getElementById('zamerNotebook');
     if (noteEl) noteEl.value = '';
-    localStorage.setItem('_pz_notebook', '');
+    localStorage.setItem(getNoteStorageKey(), '');
     checklistData = JSON.parse(JSON.stringify(DEFAULT_CHECKLIST));
-    localStorage.setItem('_pz_checklist_v1', JSON.stringify(checklistData));
+    localStorage.setItem(getChecklistStorageKey(), JSON.stringify(checklistData));
     renderChecklist();
 
     rooms = [createDefaultRoom('Зал / Комната 1')];
@@ -791,6 +833,10 @@ function saveProject() {
         showToast(`Замер клиента "${name}" сохранён!`, 'success');
     }
 
+    // Сохраняем блокнот и чек-лист под индивидуальные ключи этого клиента
+    localStorage.setItem(getNoteStorageKey(), noteText);
+    localStorage.setItem(getChecklistStorageKey(), JSON.stringify(checklistData));
+
     localStorage.setItem('pro_projects', JSON.stringify(saved));
     if (typeof saveProjectToLocalStorage === 'function') saveProjectToLocalStorage();
 }
@@ -822,7 +868,6 @@ function renderProjectsList() {
         return;
     }
 
-    // ИСПРАВЛЕНИЕ УЯЗВИМОСТИ: Очистка текста от тегов (защита XSS)
     listEl.innerHTML = saved.map((p, idx) => {
         let safeName = p.name ? p.name.replace(/</g, "&lt;").replace(/>/g, "&gt;") : 'Без имени';
         let safeAddress = p.address ? p.address.replace(/</g, "&lt;").replace(/>/g, "&gt;") : 'Без адреса';
@@ -871,17 +916,21 @@ function loadSavedProject(projId) {
     document.getElementById('clientPhone').value = proj.phone || '';
     document.getElementById('clientDate').value = proj.dateVal || '';
 
-    // Загружаем индивидуальный блокнот и чек-лист клиента
+    // Загружаем индивидуальный блокнот и чек-лист строго по ID клиента
     const noteEl = document.getElementById('zamerNotebook');
-    if (noteEl) noteEl.value = proj.notebook || '';
-    localStorage.setItem('_pz_notebook', proj.notebook || '');
+    let clientNote = proj.notebook !== undefined ? proj.notebook : (localStorage.getItem(getNoteStorageKey()) || '');
+    if (noteEl) noteEl.value = clientNote;
+    localStorage.setItem(getNoteStorageKey(), clientNote);
 
+    let rawChk = localStorage.getItem(getChecklistStorageKey());
     if (proj.checklist && Array.isArray(proj.checklist)) {
         checklistData = JSON.parse(JSON.stringify(proj.checklist));
+    } else if (rawChk) {
+        try { checklistData = JSON.parse(rawChk); } catch (e) { checklistData = JSON.parse(JSON.stringify(DEFAULT_CHECKLIST)); }
     } else {
         checklistData = JSON.parse(JSON.stringify(DEFAULT_CHECKLIST));
     }
-    localStorage.setItem('_pz_checklist_v1', JSON.stringify(checklistData));
+    localStorage.setItem(getChecklistStorageKey(), JSON.stringify(checklistData));
     renderChecklist();
 
     if (proj.rooms && Array.isArray(proj.rooms) && proj.rooms.length > 0) {
@@ -912,6 +961,8 @@ function deleteSavedProject(projId) {
         if (currentLoadedProjectId === projId) {
             currentLoadedProjectId = null;
         }
+        localStorage.removeItem(`_pz_note_${projId}`);
+        localStorage.removeItem(`_pz_chk_${projId}`);
         saved = saved.filter(p => p.id !== projId);
         localStorage.setItem('pro_projects', JSON.stringify(saved));
         renderProjectsList();
@@ -950,10 +1001,10 @@ function syncClientNotesAndChecklist() {
 
 function loadChecklist() {
     try {
-        let raw = localStorage.getItem('_pz_checklist_v1');
+        let raw = localStorage.getItem(getChecklistStorageKey());
         if (raw === null) {
             checklistData = JSON.parse(JSON.stringify(DEFAULT_CHECKLIST));
-            saveChecklist();
+            localStorage.setItem(getChecklistStorageKey(), JSON.stringify(checklistData));
         } else {
             checklistData = JSON.parse(raw);
         }
@@ -964,7 +1015,7 @@ function loadChecklist() {
 }
 
 function saveChecklist() {
-    localStorage.setItem('_pz_checklist_v1', JSON.stringify(checklistData));
+    localStorage.setItem(getChecklistStorageKey(), JSON.stringify(checklistData));
     syncClientNotesAndChecklist();
 }
 
@@ -981,7 +1032,6 @@ function renderChecklist() {
         return;
     }
 
-    // ИСПРАВЛЕНИЕ БАГА: Убрали дублирующий onclick с label, оставив только onchange на checkbox
     container.innerHTML = checklistData.map((item, idx) => {
         let safeText = item.text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
         return `
@@ -1065,16 +1115,15 @@ function clearAllChecklist() {
 
 function saveNotebook() {
     let text = document.getElementById('zamerNotebook').value;
-    localStorage.setItem('_pz_notebook', text);
+    localStorage.setItem(getNoteStorageKey(), text);
     syncClientNotesAndChecklist();
     showToast('Блокнот сохранён!', 'success');
 }
 
 function autoSaveNotebook() {
-    localStorage.setItem('_pz_notebook', document.getElementById('zamerNotebook').value);
+    localStorage.setItem(getNoteStorageKey(), document.getElementById('zamerNotebook').value);
     syncClientNotesAndChecklist();
 }
-
 
 // --- БЭКАП И ВОССТАНОВЛЕНИЕ БАЗЫ КЛИЕНТОВ ---
 function backupDatabase() {
@@ -1108,13 +1157,12 @@ function restoreDatabase(event) {
         } catch (err) {
             showToast('Ошибка при чтении файла', 'error');
         }
-        event.target.value = ''; // Сброс инпута
+        event.target.value = '';
     };
     reader.readAsText(file);
 }
 
 // --- СТАРТОВАЯ ИНИЦИАЛИЗАЦИЯ ПРИЛОЖЕНИЯ ---
-
 window.addEventListener('DOMContentLoaded', () => {
     loadSecurityState();
     if (typeof loadUserPrices === 'function') loadUserPrices();
@@ -1124,8 +1172,9 @@ window.addEventListener('DOMContentLoaded', () => {
     loadChecklist();
 
     const noteEl = document.getElementById('zamerNotebook');
-    if (noteEl) noteEl.value = localStorage.getItem('_pz_notebook') || '';
+    if (noteEl) noteEl.value = localStorage.getItem(getNoteStorageKey()) || '';
 });
+
 // --- ЗАЩИТА ОТ ПОТЕРИ ДАННЫХ ПРИ СБРОСЕ КЭША (АВТОЗАГРУЗКА) ---
 window.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => {
