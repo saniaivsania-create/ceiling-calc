@@ -70,6 +70,8 @@ function startJoystickMode() {
     if (typeof points !== 'undefined' && points && points.length > 0) {
         if (!confirm('Текущий чертеж будет сброшен. Начать построение рулеткой?')) return;
     }
+
+    if (document.activeElement) document.activeElement.blur();
     
     isJoystickMode = true;
     if (typeof resetSketch === 'function') resetSketch();
@@ -86,14 +88,8 @@ function startJoystickMode() {
         panel.style.display = 'flex';
         updateJoystickLabel();
         
-        // Автоматически ставим курсор в поле ввода
-        setTimeout(() => {
-            const inp = document.getElementById('joystickInput');
-            if (inp) {
-                inp.value = '';
-                inp.focus();
-            }
-        }, 100);
+        const inp = document.getElementById('joystickInput');
+        if (inp) inp.value = '';
     }
     showToast('Режим рулетки: Введите длину и нажмите стрелку', 'success');
 }
