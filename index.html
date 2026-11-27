@@ -108,37 +108,53 @@
                 </div>
             </div>
 
-            <!-- РЕЖИМ ДЖОЙСТИКА (ПЛАВАЮЩИЙ, 8 НАПРАВЛЕНИЙ) -->
+            <!-- РЕЖИМ ДЖОЙСТИКА (ЕДИНЫЙ ПУЛЬТ: 8 НАПРАВЛЕНИЙ + ЦИФРОВАЯ КЛАВИАТУРА) -->
             <div class="section-card joystick-floating" id="joystickPanel" style="display: none;">
-                <div class="joystick-drag-handle" id="joystickDragHandle" title="Перетащить панель">
+                <div class="joystick-drag-handle" id="joystickDragHandle" title="Перетащить пульт">
                     <div class="joystick-handle-bar"></div>
-                    <div class="joystick-header-row">
-                        <span style="font-size: 12px; font-weight: 700; color: var(--indigo-main); text-transform: uppercase;">🎮 Ввод по рулетке</span>
-                        <span style="font-size: 11px; color: var(--text-muted);">↕️ Тяните за верх</span>
+                    <div class="joystick-top-bar">
+                        <div class="joystick-input-wrap">
+                            <span id="joystickWallLabel" class="joystick-wall-lbl">A-B:</span>
+                            <input type="text" id="joystickInput" class="input-field joystick-val-input" placeholder="0" readonly inputmode="none">
+                            <span class="joystick-unit-lbl">см</span>
+                        </div>
+                        <button type="button" class="btn btn-danger joystick-exit-btn" onclick="exitJoystickMode()" title="Выйти из режима">✖</button>
                     </div>
                 </div>
-                
-                <div style="display: flex; gap: 8px; width: 100%; align-items: center; justify-content: center;">
-                    <span id="joystickWallLabel" style="font-size: 16px; font-weight: 700; color: var(--text-main);">A-B:</span>
-                    <input type="number" inputmode="decimal" id="joystickInput" class="input-field" style="font-size: 20px; font-weight: 700; text-align: center; max-width: 110px; padding: 8px;" placeholder="0">
-                    <span style="font-size: 15px; font-weight: 600; color: var(--text-muted);">см</span>
-                </div>
 
-                <div class="joystick-pad">
-                    <button class="btn btn-primary" onclick="joystickDraw('up-left')" title="Вверх-влево (45°)">↖️</button>
-                    <button class="btn btn-primary" onclick="joystickDraw('up')" title="Вверх">⬆️</button>
-                    <button class="btn btn-primary" onclick="joystickDraw('up-right')" title="Вверх-вправо (45°)">↗️</button>
-                    
-                    <button class="btn btn-primary" onclick="joystickDraw('left')" title="Влево">⬅️</button>
-                    <button class="btn btn-success joystick-close-btn" onclick="joystickDraw('close')">Замкнуть</button>
-                    <button class="btn btn-primary" onclick="joystickDraw('right')" title="Вправо">➡️</button>
-                    
-                    <button class="btn btn-primary" onclick="joystickDraw('down-left')" title="Вниз-влево (45°)">↙️</button>
-                    <button class="btn btn-primary" onclick="joystickDraw('down')" title="Вниз">⬇️</button>
-                    <button class="btn btn-primary" onclick="joystickDraw('down-right')" title="Вниз-вправо (45°)">↘️</button>
+                <div class="joystick-body">
+                    <div class="joystick-pad">
+                        <button type="button" class="btn btn-primary" onclick="joystickDraw('up-left')" title="Вверх-влево (45°)">↖️</button>
+                        <button type="button" class="btn btn-primary" onclick="joystickDraw('up')" title="Вверх">⬆️</button>
+                        <button type="button" class="btn btn-primary" onclick="joystickDraw('up-right')" title="Вверх-вправо (45°)">↗️</button>
+                        
+                        <button type="button" class="btn btn-primary" onclick="joystickDraw('left')" title="Влево">⬅️</button>
+                        <button type="button" class="btn btn-success joystick-close-btn" onclick="joystickDraw('close')">Замкн.</button>
+                        <button type="button" class="btn btn-primary" onclick="joystickDraw('right')" title="Вправо">➡️</button>
+                        
+                        <button type="button" class="btn btn-primary" onclick="joystickDraw('down-left')" title="Вниз-влево (45°)">↙️</button>
+                        <button type="button" class="btn btn-primary" onclick="joystickDraw('down')" title="Вниз">⬇️</button>
+                        <button type="button" class="btn btn-primary" onclick="joystickDraw('down-right')" title="Вниз-вправо (45°)">↘️</button>
+                    </div>
+
+                    <div class="joystick-numpad">
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('1')">1</button>
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('2')">2</button>
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('3')">3</button>
+                        
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('4')">4</button>
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('5')">5</button>
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('6')">6</button>
+                        
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('7')">7</button>
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('8')">8</button>
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('9')">9</button>
+                        
+                        <button type="button" class="btn num-btn num-clear" onclick="joystickNumpad('C')" title="Очистить">C</button>
+                        <button type="button" class="btn num-btn" onclick="joystickNumpad('0')">0</button>
+                        <button type="button" class="btn num-btn num-back" onclick="joystickNumpad('back')" title="Стереть цифру">⌫</button>
+                    </div>
                 </div>
-                
-                <button class="btn btn-danger" onclick="exitJoystickMode()" style="width: 100%; padding: 8px; font-size: 12px;">❌ Выйти из режима</button>
             </div>
 
             <!-- ПАНЕЛЬ ДОБАВЛЕНИЯ ВНУТРЕННИХ ФИГУР -->
