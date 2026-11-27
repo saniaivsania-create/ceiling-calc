@@ -703,6 +703,15 @@ function startNewProject() {
     document.getElementById('clientAddress').value = '';
     document.getElementById('clientPhone').value = '';
     document.getElementById('clientDate').value = '';
+
+    // Сбрасываем блокнот и чек-лист под нового клиента
+    const noteEl = document.getElementById('zamerNotebook');
+    if (noteEl) noteEl.value = '';
+    localStorage.setItem('_pz_notebook', '');
+    checklistData = JSON.parse(JSON.stringify(DEFAULT_CHECKLIST));
+    localStorage.setItem('_pz_checklist_v1', JSON.stringify(checklistData));
+    renderChecklist();
+
     rooms = [createDefaultRoom('Зал / Комната 1')];
     if (typeof resetSketch === 'function') resetSketch();
     loadRoomIntoUI(0);
@@ -759,6 +768,7 @@ function saveProject() {
 
     let saved = getStoredProjects();
     let existingIdx = currentLoadedProjectId ? saved.findIndex(p => p.id === currentLoadedProjectId) : -1;
+    let noteText = document.getElementById('zamerNotebook')?.value || '';
 
     let projectData = {
         id: existingIdx !== -1 ? currentLoadedProjectId : ('proj_' + Date.now()),
@@ -771,6 +781,8 @@ function saveProject() {
         scale: typeof cmPerPixel !== 'undefined' ? cmPerPixel : 2.5,
         walls: Array.from(document.querySelectorAll('.wall-len')).map(i => i.value),
         rooms: rooms,
+        notebook: noteText,
+        checklist: JSON.parse(JSON.stringify(checklistData)),
         date: new Date().toLocaleDateString()
     };
 
@@ -863,6 +875,19 @@ function loadSavedProject(projId) {
     document.getElementById('clientPhone').value = proj.phone || '';
     document.getElementById('clientDate').value = proj.dateVal || '';
 
+    // Загружаем индивидуальный блокнот и чек-лист клиента
+    const noteEl = document.getElementById('zamerNotebook');
+    if (noteEl) noteEl.value = proj.notebook || '';
+    localStorage.setItem('_pz_notebook', proj.notebook || '');
+
+    if (proj.checklist && Array.isArray(proj.checklist)) {
+        checklistData = JSON.parse(JSON.stringify(proj.checklist));
+    } else {
+        checklistData = JSON.parse(JSON.stringify(DEFAULT_CHECKLIST));
+    }
+    localStorage.setItem('_pz_checklist_v1', JSON.stringify(checklistData));
+    renderChecklist();
+
     if (proj.rooms && Array.isArray(proj.rooms) && proj.rooms.length > 0) {
         rooms = proj.rooms;
         loadRoomIntoUI(0);
@@ -913,6 +938,20 @@ const DEFAULT_CHECKLIST = [
 
 let checklistData = [];
 
+function syncClientNotesAndChecklist() {
+    if (typeof saveProjectToLocalStorage === 'function') {
+        saveProjectToLocalStorage();
+    }
+    if (!currentLoadedProjectId) return;
+    let saved = getStoredProjects();
+    let idx = saved.findIndex(p => p.id === currentLoadedProjectId);
+    if (idx !== -1) {
+        saved[idx].notebook = document.getElementById('zamerNotebook')?.value || '';
+        saved[idx].checklist = JSON.parse(JSON.stringify(checklistData));
+        localStorage.setItem('pro_projects', JSON.stringify(saved));
+    }
+}
+
 function loadChecklist() {
     try {
         let raw = localStorage.getItem('_pz_checklist_v1');
@@ -930,6 +969,7 @@ function loadChecklist() {
 
 function saveChecklist() {
     localStorage.setItem('_pz_checklist_v1', JSON.stringify(checklistData));
+    syncClientNotesAndChecklist();
 }
 
 function renderChecklist() {
@@ -1030,11 +1070,13 @@ function clearAllChecklist() {
 function saveNotebook() {
     let text = document.getElementById('zamerNotebook').value;
     localStorage.setItem('_pz_notebook', text);
+    syncClientNotesAndChecklist();
     showToast('Блокнот сохранён!', 'success');
 }
 
 function autoSaveNotebook() {
     localStorage.setItem('_pz_notebook', document.getElementById('zamerNotebook').value);
+    syncClientNotesAndChecklist();
 }
 
 
