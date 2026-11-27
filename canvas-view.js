@@ -1494,6 +1494,27 @@ function applyWallSheetValue() {
     }
 }
 
+// --- ЦИФРОВАЯ КЛАВИАТУРА ПУЛЬТА ДЖОЙСТИКА ---
+function joystickNumpad(key) {
+    const inp = document.getElementById('joystickInput');
+    if (!inp) return;
+    if (key === 'C') {
+        inp.value = '';
+        return;
+    }
+    if (key === 'back') {
+        inp.value = inp.value.slice(0, -1);
+        return;
+    }
+    if (inp.value === '0') {
+        inp.value = key;
+        return;
+    }
+    if (inp.value.length < 4) {
+        inp.value += key;
+    }
+}
+
 // --- РЕЖИМ ДЖОЙСТИКА (ПОШАГОВЫЙ ВВОД С РУЛЕТКИ, 8 НАПРАВЛЕНИЙ) ---
 function joystickDraw(dir) {
     if (isClosed) { showToast('Комната уже замкнута!', 'error'); return; }
@@ -1537,11 +1558,13 @@ function initJoystickDrag() {
     let startX = 0, startY = 0, origLeft = 0, origTop = 0;
 
     handle.addEventListener('pointerdown', (e) => {
+        if (e.target.closest('button, input')) return;
         e.preventDefault();
         dragging = true;
         const rect = panel.getBoundingClientRect();
         panel.style.left = rect.left + 'px';
         panel.style.top = rect.top + 'px';
+        panel.style.bottom = 'auto';
         panel.style.transform = 'none';
         origLeft = rect.left;
         origTop = rect.top;
