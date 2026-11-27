@@ -77,12 +77,13 @@ function formatLaserShift(rawVal) {
     return rawVal.toString().replace(/\D/g, ''); 
 }
 
-// ИСПРАВЛЕНИЕ: Теперь данные клиента тоже сохраняются в черновик
+// ИСПРАВЛЕНИЕ: Сохраняем в черновик данные клиента, блокнот и чек-лист
 function saveProjectToLocalStorage() {
     let nameInput = document.getElementById('clientName');
     let addrInput = document.getElementById('clientAddress');
     let phoneInput = document.getElementById('clientPhone');
     let dateInput = document.getElementById('clientDate');
+    let noteInput = document.getElementById('zamerNotebook');
 
     const projectData = {
         points: points,
@@ -94,7 +95,10 @@ function saveProjectToLocalStorage() {
         name: nameInput ? nameInput.value : '',
         address: addrInput ? addrInput.value : '',
         phone: phoneInput ? phoneInput.value : '',
-        dateVal: dateInput ? dateInput.value : ''
+        dateVal: dateInput ? dateInput.value : '',
+        notebook: noteInput ? noteInput.value : '',
+        checklist: typeof checklistData !== 'undefined' ? checklistData : null,
+        currentLoadedProjectId: typeof currentLoadedProjectId !== 'undefined' ? currentLoadedProjectId : null
     };
     
     try {
@@ -107,6 +111,9 @@ function loadProjectFromLocalStorage() {
     if (!saved) return false;
     try {
         const data = JSON.parse(saved);
+        if (typeof currentLoadedProjectId !== 'undefined' && data.currentLoadedProjectId !== undefined) {
+            currentLoadedProjectId = data.currentLoadedProjectId;
+        }
         if (data.rooms && typeof rooms !== 'undefined') rooms = data.rooms;
         if (typeof renderRoomsBar === 'function') renderRoomsBar();
         if (typeof activeRoomIdx !== 'undefined' && typeof loadRoomIntoUI === 'function') {
@@ -124,7 +131,7 @@ function loadProjectFromLocalStorage() {
             drawSketch();
         }
         
-        // ИСПРАВЛЕНИЕ: Восстанавливаем имя, адрес, телефон и дату клиента
+        // Восстанавливаем данные клиента, блокнот и чек-лист
         let nameInput = document.getElementById('clientName');
         if (nameInput && data.name) nameInput.value = data.name;
         let addrInput = document.getElementById('clientAddress');
@@ -133,6 +140,12 @@ function loadProjectFromLocalStorage() {
         if (phoneInput && data.phone) phoneInput.value = data.phone;
         let dateInput = document.getElementById('clientDate');
         if (dateInput && data.dateVal) dateInput.value = data.dateVal;
+        let noteInput = document.getElementById('zamerNotebook');
+        if (noteInput && data.notebook !== undefined) noteInput.value = data.notebook;
+        if (data.checklist && Array.isArray(data.checklist) && typeof checklistData !== 'undefined') {
+            checklistData = data.checklist;
+            if (typeof renderChecklist === 'function') renderChecklist();
+        }
 
         return true;
     } catch (e) {
@@ -228,10 +241,17 @@ function undoPoint() {
     } else {
         points = []; isClosed = false; cmPerPixel = 2.5; innerElements = []; customDiagonals = []; editMode = 'room';
     }
+    if (typeof isJoystickMode !== 'undefined' && isJoystickMode && points.length === 0) {
+        points = [{ x: canvas.width / 2, y: canvas.height / 2, label: 'A' }];
+        isClosed = false;
+    }
     activeDrawingPoly = []; draggedInnerVertex = null;
     const presetCorners = document.getElementById('presetCornersCount');
     if (presetCorners && points.length >= 3) presetCorners.value = points.length;
     rebuildWallInputs(); rebuildDiagonalInputs(); renderInnerElementsList(); updateHint(); drawSketch();
+    if (typeof isJoystickMode !== 'undefined' && isJoystickMode && typeof updateJoystickLabel === 'function') {
+        updateJoystickLabel();
+    }
     if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
     if (typeof saveProjectToLocalStorage === 'function') saveProjectToLocalStorage();
 }
@@ -242,6 +262,14 @@ function resetSketch() {
     points = []; isClosed = false; cmPerPixel = 2.5; innerElements = []; customDiagonals = []; activeDrawingPoly = [];
     editMode = 'room'; selectedInnerIdx = null; draggedInnerVertex = null; activeBindSource = null; diagStartPointIdx = null;
     zoomLevel = 1.0; panOffset = { x: 0, y: 0 };
+
+    if (typeof isJoystickMode !== 'undefined' && isJoystickMode) {
+        points = [{ x: canvas.width / 2, y: canvas.height / 2, label: 'A' }];
+        const jInp = document.getElementById('joystickInput');
+        if (jInp) jInp.value = '';
+        if (typeof updateJoystickLabel === 'function') updateJoystickLabel();
+    }
+
     rebuildWallInputs(); rebuildDiagonalInputs(); renderInnerElementsList(); updateHint(); drawSketch();
     if (typeof saveProjectToLocalStorage === 'function') saveProjectToLocalStorage();
     if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
@@ -1466,7 +1494,7 @@ function applyWallSheetValue() {
     }
 }
 
-// --- РЕЖИМ ДЖОЙСТИКА (ПОШАГОВЫЙ ВВОД С РУЛЕТКИ) ---
+// --- РЕЖИМ ДЖОЙСТИКА (ПОШАГОВЫЙ ВВОД С РУЛЕТКИ, 8 НАПРАВЛЕНИЙ) ---
 function joystickDraw(dir) {
     if (isClosed) { showToast('Комната уже замкнута!', 'error'); return; }
     if (dir === 'close') {
@@ -1477,11 +1505,70 @@ function joystickDraw(dir) {
     let formatted = formatLaserShift(inp.value); inp.value = formatted;
     let distCm = parseInt(formatted, 10);
     if (!distCm || distCm < 1 || distCm > 5000) { showToast('Введите длину от 1 до 5000 см!', 'error'); return; }
+    if (points.length === 0) {
+        points = [{ x: canvas.width / 2, y: canvas.height / 2, label: 'A' }];
+    }
     saveState();
-    let lastPoint = points[points.length - 1], px = distCm / cmPerPixel, nx = lastPoint.x, ny = lastPoint.y;
-    if (dir === 'up') ny -= px; else if (dir === 'down') ny += px; else if (dir === 'left') nx -= px; else if (dir === 'right') nx += px;
+    let lastPoint = points[points.length - 1], px = distCm / cmPerPixel, diagPx = px * Math.SQRT1_2;
+    let nx = lastPoint.x, ny = lastPoint.y;
+    if (dir === 'up') ny -= px;
+    else if (dir === 'down') ny += px;
+    else if (dir === 'left') nx -= px;
+    else if (dir === 'right') nx += px;
+    else if (dir === 'up-left') { nx -= diagPx; ny -= diagPx; }
+    else if (dir === 'up-right') { nx += diagPx; ny -= diagPx; }
+    else if (dir === 'down-left') { nx -= diagPx; ny += diagPx; }
+    else if (dir === 'down-right') { nx += diagPx; ny += diagPx; }
+
     points.push({ x: nx, y: ny, label: getPointLabel(points.length) }); inp.value = '';
     fitToScreen(true); rebuildWallInputs(); updateHint(); drawSketch();
     if (typeof updateJoystickLabel === 'function') updateJoystickLabel(); 
     if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
+}
+
+// --- ПЕРЕТАСКИВАНИЕ ПЛАВАЮЩЕЙ ПАНЕЛИ ДЖОЙСТИКА ---
+function initJoystickDrag() {
+    const panel = document.getElementById('joystickPanel');
+    const handle = document.getElementById('joystickDragHandle');
+    if (!panel || !handle || handle.dataset.dragInit) return;
+    handle.dataset.dragInit = '1';
+
+    let dragging = false;
+    let startX = 0, startY = 0, origLeft = 0, origTop = 0;
+
+    handle.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        dragging = true;
+        const rect = panel.getBoundingClientRect();
+        panel.style.left = rect.left + 'px';
+        panel.style.top = rect.top + 'px';
+        panel.style.transform = 'none';
+        origLeft = rect.left;
+        origTop = rect.top;
+        startX = e.clientX;
+        startY = e.clientY;
+        handle.setPointerCapture(e.pointerId);
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        const rect = panel.getBoundingClientRect();
+        const maxLeft = Math.max(6, window.innerWidth - rect.width - 6);
+        const maxTop = Math.max(6, window.innerHeight - rect.height - 6);
+        const nextLeft = Math.min(maxLeft, Math.max(6, origLeft + (e.clientX - startX)));
+        const nextTop = Math.min(maxTop, Math.max(6, origTop + (e.clientY - startY)));
+        panel.style.left = nextLeft + 'px';
+        panel.style.top = nextTop + 'px';
+    });
+
+    const stopDrag = () => { dragging = false; };
+    handle.addEventListener('pointerup', stopDrag);
+    handle.addEventListener('pointercancel', stopDrag);
+}
+
+if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', initJoystickDrag);
+} else {
+    initJoystickDrag();
 }
