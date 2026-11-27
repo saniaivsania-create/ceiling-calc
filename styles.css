@@ -1122,19 +1122,19 @@ canvas {
     to { opacity: 1; transform: scale(1.02); }
 }
 
-/* --- ПЛАВАЮЩИЙ ПОЛУПРОЗРАЧНЫЙ ДЖОЙСТИК (8 НАПРАВЛЕНИЙ) --- */
+/* --- ЕДИНЫЙ ПЛАВАЮЩИЙ ПУЛЬТ ДЖОЙСТИКА + ЦИФРОВАЯ КЛАВИАТУРА --- */
 .joystick-floating {
     position: fixed;
-    top: 70px;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
     left: 50%;
     transform: translateX(-50%);
     z-index: 15000;
-    width: 248px;
+    width: min(96vw, 356px);
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    padding: 10px 12px;
-    background: rgba(15, 23, 42, 0.78);
+    padding: 8px 10px 10px 10px;
+    background: rgba(15, 23, 42, 0.82);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     border: 2px solid var(--indigo-main);
@@ -1143,7 +1143,7 @@ canvas {
 }
 
 body.light-theme .joystick-floating {
-    background: rgba(255, 255, 255, 0.82);
+    background: rgba(255, 255, 255, 0.86);
     box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);
 }
 
@@ -1154,7 +1154,7 @@ body.light-theme .joystick-floating {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
     padding-bottom: 6px;
     border-bottom: 1px dashed var(--border);
 }
@@ -1164,37 +1164,108 @@ body.light-theme .joystick-floating {
 }
 
 .joystick-handle-bar {
-    width: 38px;
+    width: 40px;
     height: 4px;
     background: var(--text-muted);
     opacity: 0.55;
     border-radius: 4px;
 }
 
-.joystick-header-row {
+.joystick-top-bar {
     width: 100%;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
+}
+
+.joystick-input-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.joystick-wall-lbl {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-main);
+    white-space: nowrap;
+}
+
+.joystick-val-input {
+    width: 88px;
+    font-size: 18px;
+    font-weight: 700;
+    text-align: center;
+    padding: 5px 6px;
+}
+
+.joystick-unit-lbl {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.joystick-exit-btn {
+    padding: 6px 10px;
+    font-size: 13px;
+    border-radius: 8px;
+    flex-shrink: 0;
+}
+
+.joystick-body {
+    width: 100%;
+    display: flex;
+    gap: 10px;
+    align-items: stretch;
+    justify-content: space-between;
 }
 
 .joystick-pad {
     display: grid;
-    grid-template-columns: repeat(3, 66px);
-    grid-template-rows: repeat(3, 56px);
-    gap: 6px;
-    margin-top: 2px;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 5px;
+    flex: 1;
 }
 
 .joystick-pad .btn {
-    font-size: 20px;
+    font-size: 18px;
     padding: 0;
-    border-radius: 10px;
+    min-height: 46px;
+    border-radius: 9px;
 }
 
 .joystick-pad .joystick-close-btn {
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 700;
     background: var(--success);
     color: #ffffff;
+}
+
+.joystick-numpad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(4, 1fr);
+    gap: 5px;
+    flex: 1;
+}
+
+.joystick-numpad .num-btn {
+    font-size: 16px;
+    font-weight: 700;
+    padding: 0;
+    min-height: 36px;
+    border-radius: 8px;
+    background: var(--sub-block-bg);
+    color: var(--text-main);
+    border: 1px solid var(--border);
+}
+
+.joystick-numpad .num-clear {
+    color: var(--danger);
+}
+
+.joystick-numpad .num-back {
+    color: var(--accent);
 }
