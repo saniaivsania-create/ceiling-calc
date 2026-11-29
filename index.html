@@ -637,27 +637,34 @@
         </div>
     </div>
 
-    <!-- МОДАЛЬНОЕ ОКНО: АКТИВАЦИЯ И ПОДПИСКА -->
+    <!-- МОДАЛЬНОЕ ОКНО: АКТИВАЦИЯ И ПОДПИСКА MAX -->
     <div class="modal-overlay" id="paywallModal">
         <div class="modal-content">
-            <div style="font-size: 32px;">🔒</div>
-            <div style="font-size: 16px; font-weight: 700;">Бесплатный лимит (2 замера) исчерпан</div>
+            <div style="font-size: 32px;">👑</div>
+            <div style="font-size: 16px; font-weight: 700;">Доступ eMiMax MAX</div>
             <div style="font-size: 12px; color: var(--text-muted); line-height: 1.4;">
-                Для продолжения работы выберите удобный тариф через <b>RuStore</b>. Оплата защищена и восстанавливается на любом вашем устройстве.
+                Для расчёта сметы и выгрузки оформите подписку <b>MAX</b> через <b>RuStore</b>. Доступен бесплатный пробный период, оплата восстанавливается на любом устройстве.
             </div>
             
-            <div style="background: var(--sub-block-bg); border: 1px solid var(--border); padding: 12px; border-radius: 10px; text-align: center;">
-                <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">СЕЗОН (3 МЕСЯЦА)</div>
-                <div style="font-size: 22px; font-weight: 800; margin: 2px 0;">500 ₽</div>
-                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">~166 ₽ в месяц. Безлимит на сезон</div>
-                <button class="btn btn-primary" onclick="buyViaRuStore('sub_3m_500')" style="width: 100%; padding: 11px; font-size: 13px;">🛒 Выбрать на 3 месяца</button>
+            <div style="background: var(--sub-block-bg); border: 1px solid var(--border); padding: 10px 12px; border-radius: 10px; text-align: center;">
+                <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">СТАРТ (1 МЕСЯЦ)</div>
+                <div style="font-size: 20px; font-weight: 800; margin: 2px 0;">290 ₽</div>
+                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">Безлимит на 30 дней</div>
+                <button class="btn btn-primary" onclick="buyViaRuStore('sub_1m_290')" style="width: 100%; padding: 10px; font-size: 13px;">🛒 Выбрать на 1 месяц</button>
             </div>
 
-            <div style="background: var(--sub-block-bg); border: 1px solid var(--accent); padding: 12px; border-radius: 10px; text-align: center;">
-                <div style="font-size: 11px; color: var(--accent); font-weight: 700;">ВЫГОДНЫЙ PRO (1 ГОД)</div>
-                <div style="font-size: 22px; font-weight: 800; margin: 2px 0;">1 500 ₽</div>
-                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">~125 ₽ в месяц. Полный год без ограничений</div>
-                <button class="btn btn-primary" onclick="buyViaRuStore('sub_1y_1500')" style="width: 100%; padding: 11px; font-size: 13px; background: var(--indigo-main);">👑 Выбрать на 1 год</button>
+            <div style="background: var(--sub-block-bg); border: 1px solid var(--border); padding: 10px 12px; border-radius: 10px; text-align: center;">
+                <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">СЕЗОН (3 МЕСЯЦА)</div>
+                <div style="font-size: 20px; font-weight: 800; margin: 2px 0;">690 ₽</div>
+                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">230 ₽ в месяц. Безлимит на сезон</div>
+                <button class="btn btn-primary" onclick="buyViaRuStore('sub_3m_690')" style="width: 100%; padding: 10px; font-size: 13px;">🛒 Выбрать на 3 месяца</button>
+            </div>
+
+            <div style="background: var(--sub-block-bg); border: 1px solid var(--accent); padding: 10px 12px; border-radius: 10px; text-align: center;">
+                <div style="font-size: 11px; color: var(--accent); font-weight: 700;">ВЫГОДНЫЙ MAX (1 ГОД)</div>
+                <div style="font-size: 20px; font-weight: 800; margin: 2px 0;">1 990 ₽</div>
+                <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">~165 ₽ в месяц. Полный год без ограничений</div>
+                <button class="btn btn-primary" onclick="buyViaRuStore('sub_1y_1990')" style="width: 100%; padding: 10px; font-size: 13px; background: var(--indigo-main);">👑 Выбрать на 1 год</button>
             </div>
 
             <button class="btn" onclick="restorePurchasesRuStore()" style="width: 100%; padding: 10px; font-size: 12px; background: var(--card-bg); border: 1px solid var(--border);">
