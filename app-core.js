@@ -15,10 +15,7 @@ function showCustomPrompt(title, defaultVal, callback, isNumeric = false) {
         titleEl.innerHTML = title;
         inputEl.value = defaultVal || '';
         inputEl.setAttribute('inputmode', isNumeric ? 'numeric' : 'text');
-        
-        // Отключаем автозаполнение, чтобы браузер не предлагал банковские карты
         inputEl.setAttribute('autocomplete', 'off'); 
-        
         inputEl.style.textAlign = isNumeric ? 'center' : 'left';
         
         modal.style.display = 'flex';
@@ -224,10 +221,9 @@ function stepValue(inputId, delta, minVal, maxVal) {
     syncCurrentRoomState();
 }
 
-// --- ЛИЦЕНЗИРОВАНИЕ, БЕЗОПАСНОСТЬ И ANTI-ROLLBACK CLOCK ---
-const MAX_FREE_ATTEMPTS = 2;
+// --- ЛИЦЕНЗИРОВАНИЕ MAX, БЕЗОПАСНОСТЬ И ANTI-ROLLBACK CLOCK ---
 const SUPPORT_EMAIL = "Prilojeniea-p-k@mail.ru";
-const SECRET_SALT = "EMIMAX_2026_500RUB";
+const SECRET_SALT = "EMIMAX_2026_MAX_SUB";
 const CLOCK_ROLLBACK_TOLERANCE_MS = 5 * 60 * 1000; // 5 минут
 
 let deviceId = localStorage.getItem('_pz_dev_id');
@@ -238,8 +234,8 @@ if (!deviceId) {
 const devLabel = document.getElementById('deviceIdLabel');
 if (devLabel) devLabel.innerText = deviceId;
 
-function generateSignature(usedCount, expireTime) {
-    let raw = `${deviceId}_${usedCount}_${expireTime}_${SECRET_SALT}`;
+function generateSignature(expireTime) {
+    let raw = `${deviceId}_${expireTime}_${SECRET_SALT}`;
     let hash = 0;
     for (let i = 0; i < raw.length; i++) {
         hash = ((hash << 5) - hash) + raw.charCodeAt(i);
@@ -257,7 +253,7 @@ function getCookie(name) {
     return matches ? decodeURIComponent(matches[1]) : null;
 }
 
-function syncIndexedDB(used, expireUntil) {
+function syncIndexedDB(expireUntil) {
     if (!window.indexedDB) return;
     let req = indexedDB.open("ProZamerSecurityDB", 1);
     req.onupgradeneeded = (e) => {
@@ -267,11 +263,10 @@ function syncIndexedDB(used, expireUntil) {
     req.onsuccess = (e) => {
         let db = e.target.result;
         let tx = db.transaction("sec", "readwrite");
-        tx.objectStore("sec").put({ used, expireUntil }, "state");
+        tx.objectStore("sec").put({ expireUntil }, "state");
     };
 }
 
-let usedAttempts = 0;
 let subExpireUntil = 0;
 let isClockTampered = localStorage.getItem('_pz_clk_err') === '1' || getCookie('_pz_clk_err') === '1';
 
@@ -283,7 +278,6 @@ function checkClockIntegrity() {
 
     if (lastSeenTimestamp > 0 && now < lastSeenTimestamp - CLOCK_ROLLBACK_TOLERANCE_MS) {
         isClockTampered = true;
-        usedAttempts = MAX_FREE_ATTEMPTS;
         subExpireUntil = 0;
         localStorage.setItem('_pz_clk_err', '1');
         setCookie('_pz_clk_err', '1');
@@ -306,25 +300,18 @@ function isSubscriptionActive() {
 }
 
 function loadSecurityState() {
-    let lsUsed = parseInt(localStorage.getItem('_pz_used') || '0');
-    let ckUsed = parseInt(getCookie('_pz_used') || '0');
-    usedAttempts = Math.max(lsUsed, ckUsed);
-
-    let lsExp = parseInt(localStorage.getItem('_pz_exp') || '0');
-    let ckExp = parseInt(getCookie('_pz_exp') || '0');
+    let lsExp = parseInt(localStorage.getItem('_pz_exp') || '0', 10);
+    let ckExp = parseInt(getCookie('_pz_exp') || '0', 10);
     let savedSig = localStorage.getItem('_pz_sig');
     let candidateExp = Math.max(lsExp, ckExp);
 
-    if (savedSig && savedSig !== generateSignature(usedAttempts, candidateExp)) {
-        usedAttempts = MAX_FREE_ATTEMPTS;
-    }
-
-    if (candidateExp > 0 && savedSig === generateSignature(usedAttempts, candidateExp)) {
+    if (candidateExp > 0 && savedSig === generateSignature(candidateExp)) {
         subExpireUntil = candidateExp;
+    } else {
+        subExpireUntil = 0;
     }
 
     if (!checkClockIntegrity()) {
-        usedAttempts = MAX_FREE_ATTEMPTS;
         subExpireUntil = 0;
     }
 
@@ -340,15 +327,9 @@ function loadSecurityState() {
             let getReq = tx.objectStore("sec").get("state");
             getReq.onsuccess = () => {
                 if (getReq.result) {
-                    let idbUsed = getReq.result.used || 0;
-                    usedAttempts = Math.max(usedAttempts, idbUsed);
-                    
-                    if (savedSig && savedSig !== generateSignature(usedAttempts, candidateExp)) {
-                        usedAttempts = MAX_FREE_ATTEMPTS;
-                    }
-
-                    if (!isClockTampered && (getReq.result.expireUntil || 0) > subExpireUntil) {
-                        subExpireUntil = getReq.result.expireUntil;
+                    let idbExp = getReq.result.expireUntil || 0;
+                    if (!isClockTampered && idbExp > subExpireUntil && savedSig === generateSignature(idbExp)) {
+                        subExpireUntil = idbExp;
                     }
                     saveSecurityState();
                     updateAttemptsUI();
@@ -360,13 +341,11 @@ function loadSecurityState() {
 }
 
 function saveSecurityState() {
-    let sig = generateSignature(usedAttempts, subExpireUntil);
-    localStorage.setItem('_pz_used', usedAttempts);
+    let sig = generateSignature(subExpireUntil);
     localStorage.setItem('_pz_exp', subExpireUntil);
     localStorage.setItem('_pz_sig', sig);
-    setCookie('_pz_used', usedAttempts);
     setCookie('_pz_exp', subExpireUntil);
-    syncIndexedDB(usedAttempts, subExpireUntil);
+    syncIndexedDB(subExpireUntil);
 }
 
 function updateAttemptsUI() {
@@ -379,12 +358,11 @@ function updateAttemptsUI() {
     }
     if (Date.now() < subExpireUntil) {
         let daysLeft = Math.ceil((subExpireUntil - Date.now()) / (1000 * 60 * 60 * 24));
-        counter.innerText = daysLeft > 1000 ? `PRO Безлимит` : `PRO (${daysLeft} дн.)`;
+        counter.innerText = daysLeft > 1000 ? `MAX Безлимит` : `MAX (${daysLeft} дн.)`;
         counter.style.color = 'var(--success)';
     } else {
-        let left = Math.max(0, MAX_FREE_ATTEMPTS - usedAttempts);
-        counter.innerText = `Попыток: ${left}`;
-        counter.style.color = left === 0 ? 'var(--danger)' : 'var(--text-muted)';
+        counter.innerText = `🔒 MAX`;
+        counter.style.color = 'var(--text-muted)';
     }
 }
 
@@ -421,20 +399,19 @@ function activateByCode() {
     let reversedCode = code.split('').reverse().join('');
 
     if (reversedCode === 'IOVS-777-PIV') { // Личный мастер-код
-        grantAccess(3650, 'Вечный VIP-доступ успешно активирован!');
+        grantAccess(3650, 'Вечный VIP-доступ MAX успешно активирован!');
         return;
     }
     if (code === getExpectedLicenseKey(deviceId)) {
-        grantAccess(90, 'Подписка PRO на 3 месяца успешно активирована!');
+        grantAccess(90, 'Подписка MAX на 3 месяца успешно активирована!');
     } else {
         showToast('Неверный ключ активации!', 'error');
     }
 }
 
 function sendEmailToSupport() {
-    let subject = encodeURIComponent(`Покупка подписки eMiMax потолки (ID: ${deviceId})`);
-    let body = encodeURIComponent(`Здравствуйте! Хочу приобрести доступ PRO.
-Мой ID: ${deviceId}`);
+    let subject = encodeURIComponent(`Покупка подписки eMiMax MAX (ID: ${deviceId})`);
+    let body = encodeURIComponent(`Здравствуйте! Хочу приобрести доступ MAX.\nМой ID: ${deviceId}`);
     window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
 }
 
@@ -449,7 +426,7 @@ function copySupportInfo() {
 }
 
 // --- ИНТЕГРАЦИЯ RUSTORE BILLING ---
-function buyViaRuStore(productId = 'sub_3m_500') {
+function buyViaRuStore(productId = 'sub_1m_290') {
     if (window.RuStoreBilling) {
         showToast('Открываем окно оплаты RuStore...');
         window.RuStoreBilling.purchaseProduct(productId);
@@ -469,10 +446,12 @@ function restorePurchasesRuStore() {
 }
 
 window.onRuStorePurchaseSuccess = function(productId) {
-    if (productId === 'sub_1y_1500') {
-        grantAccess(365, 'Подписка PRO на 1 год успешно активирована!');
+    if (productId === 'sub_1y_1990') {
+        grantAccess(365, 'Подписка MAX на 1 год успешно активирована!');
+    } else if (productId === 'sub_3m_690') {
+        grantAccess(90, 'Подписка MAX на 3 месяца успешно активирована!');
     } else {
-        grantAccess(90, 'Подписка PRO на 3 месяца успешно активирована!');
+        grantAccess(30, 'Подписка MAX на 1 месяц успешно активирована!');
     }
 };
 
@@ -738,7 +717,6 @@ function startNewProject() {
     document.getElementById('clientPhone').value = '';
     document.getElementById('clientDate').value = '';
 
-    // Сбрасываем блокнот и чек-лист под новый черновик
     const noteEl = document.getElementById('zamerNotebook');
     if (noteEl) noteEl.value = '';
     localStorage.setItem(getNoteStorageKey(), '');
@@ -829,7 +807,6 @@ function saveProject() {
         showToast(`Замер клиента "${name}" сохранён!`, 'success');
     }
 
-    // Сохраняем блокнот и чек-лист под индивидуальные ключи этого клиента
     localStorage.setItem(getNoteStorageKey(), noteText);
     localStorage.setItem(getChecklistStorageKey(), JSON.stringify(checklistData));
 
@@ -912,7 +889,6 @@ function loadSavedProject(projId) {
     document.getElementById('clientPhone').value = proj.phone || '';
     document.getElementById('clientDate').value = proj.dateVal || '';
 
-    // Загружаем индивидуальный блокнот и чек-лист строго по ID клиента
     const noteEl = document.getElementById('zamerNotebook');
     let clientNote = proj.notebook !== undefined ? proj.notebook : (localStorage.getItem(getNoteStorageKey()) || '');
     if (noteEl) noteEl.value = clientNote;
