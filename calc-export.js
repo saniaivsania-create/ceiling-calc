@@ -122,14 +122,9 @@ function performCalculation() {
             if (typeof drawSketch === 'function') drawSketch();
         }
         if (typeof isSubscriptionActive === 'function' && !isSubscriptionActive()) {
-            if (typeof usedAttempts !== 'undefined' && typeof MAX_FREE_ATTEMPTS !== 'undefined' && usedAttempts >= MAX_FREE_ATTEMPTS) {
-                let modal = document.getElementById('paywallModal');
-                if (modal) modal.style.display = 'flex';
-                return;
-            }
-            if (typeof usedAttempts !== 'undefined') usedAttempts++;
-            if (typeof saveSecurityState === 'function') saveSecurityState();
-            if (typeof updateAttemptsUI === 'function') updateAttemptsUI();
+            let modal = document.getElementById('paywallModal');
+            if (modal) modal.style.display = 'flex';
+            return;
         }
         if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
 
@@ -512,6 +507,115 @@ function shareDirectMax(target) {
     window.open(url, '_blank');
 }
 
+function buildVisualExportGeometry() {
+    const MIN_WALL_PX = 42;
+    const origPts = points.map(p => ({ x: p.x, y: p.y, label: p.label }));
+    const wallCount = getWallCount();
+
+    let hasShortWall = false;
+    let edges = [];
+    for (let i = 0; i < wallCount; i++) {
+        let p1 = origPts[i];
+        let p2 = origPts[(i + 1) % origPts.length];
+        let dx = p2.x - p1.x;
+        let dy = p2.y - p1.y;
+        let len = Math.hypot(dx, dy);
+        let isShort = (len > 0.1 && len < MIN_WALL_PX);
+        if (isShort) hasShortWall = true;
+        edges.push({ dx, dy, len, isShort });
+    }
+
+    if (!hasShortWall || origPts.length < 3) {
+        return {
+            drawPoints: origPts,
+            mapPoint: (pt) => ({ x: pt.x, y: pt.y }),
+            scaleFactor: 1
+        };
+    }
+
+    let adjEdges = edges.map(e => {
+        if (e.isShort) {
+            let k = MIN_WALL_PX / e.len;
+            return { dx: e.dx * k, dy: e.dy * k, len: MIN_WALL_PX, isShort: true };
+        }
+        return { dx: e.dx, dy: e.dy, len: e.len, isShort: false };
+    });
+
+    if (isClosed) {
+        let sumDx = 0, sumDy = 0, longTotalLen = 0;
+        adjEdges.forEach(e => {
+            sumDx += e.dx;
+            sumDy += e.dy;
+            if (!e.isShort) longTotalLen += e.len;
+        });
+
+        if (longTotalLen > 1) {
+            adjEdges.forEach(e => {
+                if (!e.isShort) {
+                    let w = e.len / longTotalLen;
+                    e.dx -= sumDx * w;
+                    e.dy -= sumDy * w;
+                }
+            });
+        } else {
+            let totalLen = adjEdges.reduce((acc, e) => acc + e.len, 0) || 1;
+            adjEdges.forEach(e => {
+                let w = e.len / totalLen;
+                e.dx -= sumDx * w;
+                e.dy -= sumDy * w;
+            });
+        }
+    }
+
+    let rawPts = [{ x: 0, y: 0, label: origPts[0].label }];
+    for (let i = 0; i < origPts.length - 1; i++) {
+        let prev = rawPts[i];
+        rawPts.push({
+            x: prev.x + adjEdges[i].dx,
+            y: prev.y + adjEdges[i].dy,
+            label: origPts[i + 1].label
+        });
+    }
+
+    const getBBox = (arr) => {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        arr.forEach(p => {
+            if (p.x < minX) minX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y > maxY) maxY = p.y;
+        });
+        return { minX, minY, maxX, maxY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) };
+    };
+
+    const origBox = getBBox(origPts);
+    const rawBox = getBBox(rawPts);
+    const pad = 44;
+    const availW = Math.max(100, canvas.width - pad * 2);
+    const availH = Math.max(100, canvas.height - pad * 2);
+    const fitScale = Math.min(availW / rawBox.w, availH / rawBox.h, 1.35);
+
+    const drawW = rawBox.w * fitScale;
+    const drawH = rawBox.h * fitScale;
+    const offX = (canvas.width - drawW) / 2 - rawBox.minX * fitScale;
+    const offY = (canvas.height - drawH) / 2 - rawBox.minY * fitScale;
+
+    const drawPoints = rawPts.map(p => ({
+        x: p.x * fitScale + offX,
+        y: p.y * fitScale + offY,
+        label: p.label
+    }));
+
+    const drawBox = getBBox(drawPoints);
+    const mapPoint = (pt) => ({
+        x: drawBox.minX + ((pt.x - origBox.minX) / origBox.w) * drawBox.w,
+        y: drawBox.minY + ((pt.y - origBox.minY) / origBox.h) * drawBox.h
+    });
+
+    const scaleFactor = Math.min(drawBox.w / origBox.w, drawBox.h / origBox.h);
+    return { drawPoints, mapPoint, scaleFactor };
+}
+
 function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
     if (points.length < 2) return;
     targetCtx.save();
@@ -522,15 +626,50 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
     let renderedBadges = [];
     let exportDiags = document.getElementById('exportDiagsCheckbox')?.checked;
 
-    function avoidCollision(x, y, w = 46, h = 16) {
-        let curY = y;
-        for (let b of renderedBadges) {
-            if (Math.abs(b.x - x) < (b.w / 2 + w / 2 + 2) && Math.abs(b.y - curY) < (b.h / 2 + h / 2 + 2)) {
-                curY += (curY >= b.y) ? 16 : -16;
-            }
+    const geom = buildVisualExportGeometry();
+    const drawPts = geom.drawPoints;
+    const mapPt = geom.mapPoint;
+    const geomScale = geom.scaleFactor;
+
+    let centerX = 0, centerY = 0;
+    drawPts.forEach(p => { centerX += p.x; centerY += p.y; });
+    centerX /= drawPts.length;
+    centerY /= drawPts.length;
+
+    // Заранее бронируем зоны под кружки и буквы углов комнаты, чтобы подписи на них не наезжали
+    drawPts.forEach(p => {
+        renderedBadges.push({ x: p.x, y: p.y, w: 18, h: 18 });
+        let vx = p.x - centerX, vy = p.y - centerY, vLen = Math.hypot(vx, vy) || 1;
+        let lx = p.x + (vx / vLen) * 16, ly = p.y + (vy / vLen) * 16;
+        renderedBadges.push({ x: lx, y: ly, w: 18, h: 18 });
+    });
+
+    // Заранее бронируем зоны под синие кружки углов внутренних коробов (1, 2, 3...)
+    const drawInnerElements = (innerElements || []).map(el => {
+        if (el.type === 'poly' && el.pts && el.pts.length >= 3) {
+            let mappedPts = el.pts.map(pt => mapPt(pt));
+            mappedPts.forEach(pt => renderedBadges.push({ x: pt.x, y: pt.y, w: 20, h: 20 }));
+            return { orig: el, mappedPts };
         }
-        renderedBadges.push({ x, y: curY, w, h });
-        return { x, y: curY };
+        return { orig: el, mappedCenter: mapPt({ x: el.x, y: el.y }) };
+    });
+
+    function avoidCollision(x, y, w = 46, h = 16) {
+        let curX = x;
+        let curY = y;
+        for (let attempt = 0; attempt < 10; attempt++) {
+            let hit = null;
+            for (let b of renderedBadges) {
+                if (Math.abs(b.x - curX) < (b.w / 2 + w / 2 + 2) && Math.abs(b.y - curY) < (b.h / 2 + h / 2 + 2)) {
+                    hit = b;
+                    break;
+                }
+            }
+            if (!hit) break;
+            curY += (curY >= hit.y) ? 18 : -18;
+        }
+        renderedBadges.push({ x: curX, y: curY, w, h });
+        return { x: curX, y: curY };
     }
 
     targetCtx.strokeStyle = isWhite ? '#e2e8f0' : '#1e293b';
@@ -545,15 +684,20 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
         targetCtx.setLineDash([4, 4]);
 
         diags.forEach((d, idx) => {
+            let fromIdx = points.findIndex(p => p.label === d.from.label);
+            let toIdx = points.findIndex(p => p.label === d.to.label);
+            let pFrom = fromIdx !== -1 ? drawPts[fromIdx] : mapPt(d.from);
+            let pTo = toIdx !== -1 ? drawPts[toIdx] : mapPt(d.to);
+
             targetCtx.strokeStyle = d.isCustom ? '#0284c7' : (isWhite ? '#64748b' : 'rgba(255, 255, 255, 0.35)');
             targetCtx.beginPath(); 
-            targetCtx.moveTo(d.from.x, d.from.y); 
-            targetCtx.lineTo(d.to.x, d.to.y); 
+            targetCtx.moveTo(pFrom.x, pFrom.y); 
+            targetCtx.lineTo(pTo.x, pTo.y); 
             targetCtx.stroke();
 
             let ratio = 0.38 + ((idx % 3) * 0.14);
-            let mx = d.from.x + (d.to.x - d.from.x) * ratio;
-            let my = d.from.y + (d.to.y - d.from.y) * ratio;
+            let mx = pFrom.x + (pTo.x - pFrom.x) * ratio;
+            let my = pFrom.y + (pTo.y - pFrom.y) * ratio;
 
             let safePos = avoidCollision(mx, my, 50, 16);
 
@@ -571,8 +715,8 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
     }
 
     targetCtx.beginPath();
-    targetCtx.moveTo(points[0].x, points[0].y);
-    for (let i = 1; i < points.length; i++) targetCtx.lineTo(points[i].x, points[i].y);
+    targetCtx.moveTo(drawPts[0].x, drawPts[0].y);
+    for (let i = 1; i < drawPts.length; i++) targetCtx.lineTo(drawPts[i].x, drawPts[i].y);
     if (isClosed) {
         targetCtx.closePath();
         targetCtx.fillStyle = isWhite ? 'rgba(37, 99, 235, 0.04)' : 'rgba(79, 70, 229, 0.1)';
@@ -582,17 +726,18 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
     targetCtx.lineWidth = 2.5;
     targetCtx.stroke();
 
-    innerElements.forEach(el => {
+    drawInnerElements.forEach(item => {
+        const el = item.orig;
         let activeBinds = [];
         if (el.customBindings && el.customBindings.length > 0) {
             el.customBindings.forEach(b => {
-                let pBox = (el.pts && el.pts[b.vertexIdx]) ? el.pts[b.vertexIdx] : { x: el.x, y: el.y };
+                let pBox = (item.mappedPts && item.mappedPts[b.vertexIdx]) ? item.mappedPts[b.vertexIdx] : (item.mappedCenter || mapPt({ x: el.x, y: el.y }));
                 if (b.targetCornerIdx !== undefined && b.targetCornerIdx !== null) {
-                    let pRoom = points[b.targetCornerIdx];
+                    let pRoom = drawPts[b.targetCornerIdx];
                     if (pRoom) activeBinds.push({ edgeX: pBox.x, edgeY: pBox.y, projX: pRoom.x, projY: pRoom.y, distCm: b.distCm });
                 } else {
                     let wIdx = b.targetWallIdx !== undefined ? b.targetWallIdx : (b.wallIdx || 0);
-                    let pA = points[wIdx], pB = points[(wIdx + 1) % points.length];
+                    let pA = drawPts[wIdx], pB = drawPts[(wIdx + 1) % drawPts.length];
                     if (pA && pB) {
                         let proj = getClosestPointOnSegment(pBox, pA, pB);
                         activeBinds.push({ edgeX: pBox.x, edgeY: pBox.y, projX: proj.x, projY: proj.y, distCm: b.distCm });
@@ -600,7 +745,11 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
                 }
             });
         } else if (typeof getElementWallDistances === 'function') {
-            getElementWallDistances(el).forEach(w => activeBinds.push({ edgeX: w.edgeX, edgeY: w.edgeY, projX: w.projX, projY: w.projY, distCm: w.distCm }));
+            getElementWallDistances(el).forEach(w => {
+                let pEdge = mapPt({ x: w.edgeX, y: w.edgeY });
+                let pProj = mapPt({ x: w.projX, y: w.projY });
+                activeBinds.push({ edgeX: pEdge.x, edgeY: pEdge.y, projX: pProj.x, projY: pProj.y, distCm: w.distCm });
+            });
         }
 
         targetCtx.save();
@@ -638,47 +787,51 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
         targetCtx.fillStyle = isWhite ? 'rgba(37, 99, 235, 0.12)' : 'rgba(37, 99, 235, 0.25)';
 
         if (el.type === 'rect') {
-            let rw = el.w || (el.lenCm / cmPerPixel), rh = el.h || (el.widCm / cmPerPixel);
+            let c = item.mappedCenter;
+            let rw = (el.w || (el.lenCm / cmPerPixel)) * geomScale;
+            let rh = (el.h || (el.widCm / cmPerPixel)) * geomScale;
             targetCtx.setLineDash([5, 3]);
-            targetCtx.strokeRect(el.x - rw / 2, el.y - rh / 2, rw, rh);
-            targetCtx.fillRect(el.x - rw / 2, el.y - rh / 2, rw, rh);
+            targetCtx.strokeRect(c.x - rw / 2, c.y - rh / 2, rw, rh);
+            targetCtx.fillRect(c.x - rw / 2, c.y - rh / 2, rw, rh);
 
             targetCtx.setLineDash([]);
             targetCtx.fillStyle = badgeBg;
-            let topBadge = avoidCollision(el.x, el.y - rh / 2 - 8, 50, 15);
+            let topBadge = avoidCollision(c.x, c.y - rh / 2 - 8, 50, 15);
             targetCtx.fillRect(topBadge.x - 25, topBadge.y - 7, 50, 14);
             targetCtx.fillStyle = '#2563eb';
             targetCtx.font = '600 10px sans-serif';
             targetCtx.textAlign = 'center';
             targetCtx.fillText(`${Math.round(el.lenCm)}`, topBadge.x, topBadge.y + 3.5);
 
-            let rightBadge = avoidCollision(el.x + rw / 2, el.y + 12, 50, 15);
+            let rightBadge = avoidCollision(c.x + rw / 2, c.y + 12, 50, 15);
             targetCtx.fillStyle = badgeBg;
             targetCtx.fillRect(rightBadge.x - 25, rightBadge.y - 7, 50, 14);
             targetCtx.fillStyle = '#2563eb';
             targetCtx.fillText(`${Math.round(el.widCm)}`, rightBadge.x, rightBadge.y + 3.5);
 
         } else if (el.type === 'circle') {
-            let rad = el.radius || ((el.diamCm / 2) / cmPerPixel);
+            let c = item.mappedCenter;
+            let rad = (el.radius || ((el.diamCm / 2) / cmPerPixel)) * geomScale;
             targetCtx.setLineDash([4, 3]);
             targetCtx.beginPath();
-            targetCtx.arc(el.x, el.y, rad, 0, Math.PI * 2);
+            targetCtx.arc(c.x, c.y, rad, 0, Math.PI * 2);
             targetCtx.stroke();
             targetCtx.fill();
 
             targetCtx.setLineDash([]);
             targetCtx.fillStyle = badgeBg;
-            let cBadge = avoidCollision(el.x, el.y, 56, 16);
+            let cBadge = avoidCollision(c.x, c.y, 56, 16);
             targetCtx.fillRect(cBadge.x - 28, cBadge.y - 8, 56, 16);
             targetCtx.fillStyle = '#2563eb';
             targetCtx.font = '700 10px sans-serif';
             targetCtx.textAlign = 'center';
             targetCtx.fillText(`⌀${Math.round(el.diamCm)}`, cBadge.x, cBadge.y + 4);
-        } else if (el.type === 'poly' && el.pts && el.pts.length >= 3) {
+        } else if (el.type === 'poly' && item.mappedPts && item.mappedPts.length >= 3) {
+            let mPts = item.mappedPts;
             targetCtx.setLineDash([5, 3]);
             targetCtx.beginPath();
-            targetCtx.moveTo(el.pts[0].x, el.pts[0].y);
-            for (let i = 1; i < el.pts.length; i++) targetCtx.lineTo(el.pts[i].x, el.pts[i].y);
+            targetCtx.moveTo(mPts[0].x, mPts[0].y);
+            for (let i = 1; i < mPts.length; i++) targetCtx.lineTo(mPts[i].x, mPts[i].y);
             targetCtx.closePath();
             targetCtx.stroke();
             targetCtx.fill();
@@ -686,9 +839,10 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
             targetCtx.setLineDash([]);
             targetCtx.font = '600 9.5px sans-serif';
             targetCtx.textAlign = 'center';
-            for (let i = 0; i < el.pts.length; i++) {
-                let p1 = el.pts[i], p2 = el.pts[(i + 1) % el.pts.length];
-                let sideCm = Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y) * cmPerPixel);
+            for (let i = 0; i < mPts.length; i++) {
+                let op1 = el.pts[i], op2 = el.pts[(i + 1) % el.pts.length];
+                let sideCm = Math.round(Math.hypot(op2.x - op1.x, op2.y - op1.y) * cmPerPixel);
+                let p1 = mPts[i], p2 = mPts[(i + 1) % mPts.length];
                 let midX = (p1.x + p2.x) / 2, midY = (p1.y + p2.y) / 2;
                 let safePos = avoidCollision(midX, midY, 44, 14);
 
@@ -700,7 +854,7 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
                 targetCtx.fillText(`${sideCm}`, safePos.x, safePos.y + 3.5);
             }
 
-            el.pts.forEach((pt, vIdx) => {
+            mPts.forEach((pt, vIdx) => {
                 targetCtx.fillStyle = '#2563eb';
                 targetCtx.beginPath();
                 targetCtx.arc(pt.x, pt.y, 7, 0, Math.PI * 2);
@@ -714,18 +868,14 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
         targetCtx.restore();
     });
 
-    let centerX = 0, centerY = 0;
-    points.forEach(p => { centerX += p.x; centerY += p.y; });
-    centerX /= points.length;
-    centerY /= points.length;
-
     let wallCount = getWallCount();
     targetCtx.textAlign = 'center';
     for (let i = 0; i < wallCount; i++) {
-        let p1 = points[i], p2 = points[(i + 1) % points.length];
-        if (!p1 || !p2) continue;
+        let origP1 = points[i], origP2 = points[(i + 1) % points.length];
+        let p1 = drawPts[i], p2 = drawPts[(i + 1) % drawPts.length];
+        if (!p1 || !p2 || !origP1 || !origP2) continue;
         let inputEl = document.getElementById(`wall-input-${i}`);
-        let lenCm = inputEl ? inputEl.value : Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y) * cmPerPixel);
+        let lenCm = inputEl ? inputEl.value : Math.round(Math.hypot(origP2.x - origP1.x, origP2.y - origP1.y) * cmPerPixel);
         let midX = (p1.x + p2.x) / 2, midY = (p1.y + p2.y) / 2;
         let outX = midX - centerX, outY = midY - centerY, outLen = Math.hypot(outX, outY) || 1;
         let labelX = midX + (outX / outLen) * 18, labelY = midY + (outY / outLen) * 18;
@@ -741,7 +891,7 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
         targetCtx.fillText(`${lenCm} см`, safePos.x, safePos.y + 3.5);
     }
 
-    points.forEach(p => {
+    drawPts.forEach(p => {
         targetCtx.fillStyle = isWhite ? '#0f172a' : '#ffffff';
         targetCtx.beginPath();
         targetCtx.arc(p.x, p.y, 6, 0, Math.PI * 2);
