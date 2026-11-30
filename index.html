@@ -434,7 +434,11 @@
                     <span class="price-value" id="globalTotalValue">0 ₽</span>
                 </div>
                 
-                <button class="btn-calc-pill" id="globalShareBtn" onclick="shareGlobalSummary()" style="margin-top: 8px; display: none;">✈️ Отправить в Telegram</button>
+                <div id="globalShareBtn" style="display: none; gap: 6px; margin-top: 8px;">
+                    <button class="btn" onclick="shareGlobalSummary()" style="flex: 1; padding: 11px; background: #0284c7; color: #fff; font-size: 12px; font-weight: 600;">✈️ TG</button>
+                    <button class="btn" onclick="shareGlobalSummaryMax()" style="flex: 1; padding: 11px; background: #2563eb; color: #fff; font-size: 12px; font-weight: 600;">💬 MAX</button>
+                    <button class="btn" onclick="shareGlobalSummaryWhatsApp()" style="flex: 1; padding: 11px; background: #16a34a; color: #fff; font-size: 12px; font-weight: 600;">🟢 WA</button>
+                </div>
             </div>
         </div>
 
@@ -589,10 +593,13 @@
                 </button>
                 <div style="display: flex; gap: 6px; margin-top: -2px;">
                     <button class="btn" onclick="shareDirectTelegram('client')" style="flex: 1; padding: 10px; background: #0284c7; color: #fff; font-size: 12px; font-weight: 600;">
-                        ✈️ Смета в TG
+                        ✈️ TG
                     </button>
                     <button class="btn" onclick="shareDirectMax('client')" style="flex: 1; padding: 10px; background: #2563eb; color: #fff; font-size: 12px; font-weight: 600;">
-                        💬 Смета в MAX
+                        💬 MAX
+                    </button>
+                    <button class="btn" onclick="shareDirectWhatsApp('client')" style="flex: 1; padding: 10px; background: #16a34a; color: #fff; font-size: 12px; font-weight: 600;">
+                        🟢 WA
                     </button>
                 </div>
 
@@ -607,10 +614,13 @@
                 </button>
                 <div style="display: flex; gap: 6px; margin-top: -2px;">
                     <button class="btn" onclick="shareDirectTelegram('factory')" style="flex: 1; padding: 10px; background: #0284c7; color: #fff; font-size: 12px; font-weight: 600;">
-                        ✈️ Раскрой в TG
+                        ✈️ TG
                     </button>
                     <button class="btn" onclick="shareDirectMax('factory')" style="flex: 1; padding: 10px; background: #2563eb; color: #fff; font-size: 12px; font-weight: 600;">
-                        💬 Раскрой в MAX
+                        💬 MAX
+                    </button>
+                    <button class="btn" onclick="shareDirectWhatsApp('factory')" style="flex: 1; padding: 10px; background: #16a34a; color: #fff; font-size: 12px; font-weight: 600;">
+                        🟢 WA
                     </button>
                 </div>
 
