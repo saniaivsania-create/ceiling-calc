@@ -9,8 +9,9 @@ const API_BASE_URL = "";
 const TRIAL_DAYS = 7;
 const SUPPORT_EMAIL = "Prilojeniea-p-k@mail.ru";
 
-// --- КАСТОМНЫЙ PROMPT (ВМЕСТО СТАНДАРТНОГО БРАУЗЕРНОГО) ---
+// --- КАСТОМНЫЙ PROMPT И CONFIRM (ВМЕСТО СТАНДАРТНЫХ БРАУЗЕРНЫХ) ---
 let currentPromptCallback = null;
+let currentConfirmCallback = null;
 
 function showCustomPrompt(title, defaultVal, callback, isNumeric = false) {
     currentPromptCallback = callback;
@@ -62,14 +63,32 @@ function confirmCustomPrompt() {
     }
 }
 
+function showCustomConfirm(message, onConfirm) {
+    currentConfirmCallback = onConfirm;
+    const modal = document.getElementById('customConfirmModal');
+    const msgEl = document.getElementById('confirmMessage');
+    if (modal && msgEl) {
+        msgEl.textContent = message;
+        modal.style.display = 'flex';
+    } else if (confirm(message) && typeof onConfirm === 'function') {
+        onConfirm();
+    }
+}
+
+function closeCustomConfirm(isConfirmed) {
+    const modal = document.getElementById('customConfirmModal');
+    if (modal) modal.style.display = 'none';
+    const cb = currentConfirmCallback;
+    currentConfirmCallback = null;
+    if (isConfirmed && typeof cb === 'function') {
+        cb();
+    }
+}
+
 // --- УПРАВЛЕНИЕ ДЖОЙСТИКОМ (UI) ---
 let isJoystickMode = false;
 
-function startJoystickMode() {
-    if (typeof points !== 'undefined' && points && points.length > 0) {
-        if (!confirm('Текущий чертеж будет сброшен. Начать построение рулеткой?')) return;
-    }
-
+function openJoystickModeNow() {
     if (document.activeElement) document.activeElement.blur();
     
     isJoystickMode = true;
@@ -90,6 +109,14 @@ function startJoystickMode() {
         if (inp) inp.value = '';
     }
     showToast('Режим рулетки: Введите длину и нажмите стрелку', 'success');
+}
+
+function startJoystickMode() {
+    if (typeof points !== 'undefined' && points && points.length > 0) {
+        showCustomConfirm('Текущий чертёж будет сброшен. Начать построение рулеткой?', openJoystickModeNow);
+        return;
+    }
+    openJoystickModeNow();
 }
 
 function exitJoystickMode() {
@@ -398,14 +425,12 @@ function loadSecurityState() {
                     let idbTrialStarted = parseInt(getReq.result.trialStarted || '0', 10);
                     let idbLastTs = parseInt(getReq.result.lastTs || '0', 10);
 
-                    // Проверяем откат часов по метке из IndexedDB
                     if (idbLastTs > 0 && !checkClockIntegrity(idbLastTs)) {
                         subExpireUntil = 0;
                         updateAttemptsUI();
                         return;
                     }
 
-                    // Если триал уже начинался раньше (например, после очистки кэша) — восстанавливаем исходную дату
                     if (idbTrialStarted > 0 && (!trialStartedAt || idbTrialStarted < trialStartedAt)) {
                         trialStartedAt = idbTrialStarted;
                         localStorage.setItem('_pz_trial_started', String(trialStartedAt));
@@ -703,6 +728,27 @@ function loadRoomIntoUI(idx) {
     let r = rooms[activeRoomIdx];
     if (!r) return;
 
+    // Сбрасываем режим коробов, блокировку и режим диагоналей при смене/создании комнаты
+    if (typeof isSketchLocked !== 'undefined') isSketchLocked = false;
+    if (typeof editMode !== 'undefined') editMode = 'room';
+    if (typeof activeBindSource !== 'undefined') activeBindSource = null;
+    if (typeof diagStartPointIdx !== 'undefined') diagStartPointIdx = null;
+    if (typeof activeDrawingPoly !== 'undefined') activeDrawingPoly = [];
+    if (typeof selectedInnerIdx !== 'undefined') selectedInnerIdx = null;
+    if (typeof showDiagonalsList !== 'undefined') showDiagonalsList = false;
+
+    document.getElementById('layerSwitchBtn')?.classList.remove('fab-active');
+    document.getElementById('lockSketchBtn')?.classList.remove('fab-active');
+    document.getElementById('diagToggleBtn')?.classList.remove('fab-active');
+    const sketchLockSvg = document.getElementById('sketchLockSvg');
+    if (sketchLockSvg) {
+        sketchLockSvg.innerHTML = `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>`;
+    }
+    const wallsContainer = document.getElementById('wallsInputsContainer');
+    const diagContainer = document.getElementById('diagonalsInputsContainer');
+    if (wallsContainer) wallsContainer.style.display = 'block';
+    if (diagContainer) diagContainer.style.display = 'none';
+
     if (typeof points !== 'undefined') {
         points = (r.points || []).map(p => ({ x: p.x, y: p.y, label: p.label || '' }));
     }
@@ -827,12 +873,12 @@ function renameCurrentRoom() {
 function deleteCurrentRoom() {
     if (rooms.length <= 1) return;
     let curr = rooms[activeRoomIdx];
-    if (confirm(`Удалить помещение "${curr.title}" из заказа?`)) {
+    showCustomConfirm(`Удалить помещение "${curr.title}" из заказа?`, () => {
         rooms.splice(activeRoomIdx, 1);
         loadRoomIntoUI(Math.max(0, activeRoomIdx - 1));
         if (typeof saveProjectToLocalStorage === 'function') saveProjectToLocalStorage();
         showToast('Помещение удалено');
-    }
+    });
 }
 
 let currentLoadedProjectId = null;
@@ -1068,7 +1114,7 @@ function deleteSavedProject(projId) {
     let proj = saved.find(p => p.id === projId);
     if (!proj) return;
 
-    if (confirm(`Удалить замер клиента "${proj.name}"?`)) {
+    showCustomConfirm(`Удалить замер клиента "${proj.name}"?`, () => {
         if (currentLoadedProjectId === projId) {
             currentLoadedProjectId = null;
         }
@@ -1078,7 +1124,7 @@ function deleteSavedProject(projId) {
         localStorage.setItem('pro_projects', JSON.stringify(saved));
         renderProjectsList();
         showToast('Замер удалён');
-    }
+    });
 }
 
 // --- ЧЕК-ЛИСТ МОНТАЖА И БЛОКНОТ ЗАМЕТОК ---
@@ -1207,21 +1253,27 @@ function uncheckAllChecklist() {
 }
 
 function restoreDefaultChecklist() {
-    if (checklistData.length > 0 && !confirm('Вернуть стандартный список?')) return;
-    checklistData = JSON.parse(JSON.stringify(DEFAULT_CHECKLIST));
-    saveChecklist();
-    renderChecklist();
-    showToast('Стандартный набор восстановлен', 'success');
+    const applyDefault = () => {
+        checklistData = JSON.parse(JSON.stringify(DEFAULT_CHECKLIST));
+        saveChecklist();
+        renderChecklist();
+        showToast('Стандартный набор восстановлен', 'success');
+    };
+    if (checklistData.length > 0) {
+        showCustomConfirm('Вернуть стандартный список?', applyDefault);
+        return;
+    }
+    applyDefault();
 }
 
 function clearAllChecklist() {
     if (checklistData.length === 0) return;
-    if (confirm('Очистить весь чек-лист?')) {
+    showCustomConfirm('Очистить весь чек-лист?', () => {
         checklistData = [];
         saveChecklist();
         renderChecklist();
         showToast('Чек-лист очищен');
-    }
+    });
 }
 
 function saveNotebook() {
