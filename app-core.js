@@ -2,6 +2,13 @@
 // eMiMax потолки — ЯДРО ПРИЛОЖЕНИЯ (app-core.js)
 // ==========================================================================
 
+// --- НАСТРОЙКИ СЕРВЕРА ПОДПИСОК ---
+// Когда поднимем VPS, впишем сюда адрес, например: "https://api.emimax.ru"
+// Пока строка пустая — работает локальный 7-дневный триал для тестов.
+const API_BASE_URL = "";
+const TRIAL_DAYS = 7;
+const SUPPORT_EMAIL = "Prilojeniea-p-k@mail.ru";
+
 // --- КАСТОМНЫЙ PROMPT (ВМЕСТО СТАНДАРТНОГО БРАУЗЕРНОГО) ---
 let currentPromptCallback = null;
 
@@ -221,21 +228,22 @@ function stepValue(inputId, delta, minVal, maxVal) {
     syncCurrentRoomState();
 }
 
-// --- ЛИЦЕНЗИРОВАНИЕ MAX, БЕЗОПАСНОСТЬ И ANTI-ROLLBACK CLOCK ---
-const SUPPORT_EMAIL = "Prilojeniea-p-k@mail.ru";
+// ==========================================================================
+// ПОДПИСКА eMiMax, 7-ДНЕВНЫЙ ТРИАЛ, ОФФЛАЙН-КЭШ И СЕРВЕР ЮKASSA
+// ==========================================================================
 const SECRET_SALT = "EMIMAX_2026_MAX_SUB";
 const CLOCK_ROLLBACK_TOLERANCE_MS = 5 * 60 * 1000; // 5 минут
 
 let deviceId = localStorage.getItem('_pz_dev_id');
 if (!deviceId) {
-    deviceId = 'MAX-' + Math.random().toString(36).substring(2, 7).toUpperCase();
+    deviceId = 'EMX-' + Math.random().toString(36).substring(2, 8).toUpperCase();
     localStorage.setItem('_pz_dev_id', deviceId);
 }
 const devLabel = document.getElementById('deviceIdLabel');
 if (devLabel) devLabel.innerText = deviceId;
 
-function generateSignature(expireTime) {
-    let raw = `${deviceId}_${expireTime}_${SECRET_SALT}`;
+function generateSignature(expireTime, planType) {
+    let raw = `${deviceId}_${expireTime}_${planType}_${SECRET_SALT}`;
     let hash = 0;
     for (let i = 0; i < raw.length; i++) {
         hash = ((hash << 5) - hash) + raw.charCodeAt(i);
@@ -253,7 +261,7 @@ function getCookie(name) {
     return matches ? decodeURIComponent(matches[1]) : null;
 }
 
-function syncIndexedDB(expireUntil) {
+function syncIndexedDB(expireUntil, planType) {
     if (!window.indexedDB) return;
     let req = indexedDB.open("ProZamerSecurityDB", 1);
     req.onupgradeneeded = (e) => {
@@ -263,11 +271,12 @@ function syncIndexedDB(expireUntil) {
     req.onsuccess = (e) => {
         let db = e.target.result;
         let tx = db.transaction("sec", "readwrite");
-        tx.objectStore("sec").put({ expireUntil }, "state");
+        tx.objectStore("sec").put({ expireUntil, planType }, "state");
     };
 }
 
 let subExpireUntil = 0;
+let subPlanType = 'trial'; // 'trial' | 'paid'
 let isClockTampered = localStorage.getItem('_pz_clk_err') === '1' || getCookie('_pz_clk_err') === '1';
 
 function checkClockIntegrity() {
@@ -299,14 +308,52 @@ function isSubscriptionActive() {
     return Date.now() < subExpireUntil;
 }
 
+function requireActiveSubscription(actionLabel = 'этого действия') {
+    if (isSubscriptionActive()) return true;
+    showToast(`Для ${actionLabel} оформите подписку eMiMax`, 'error');
+    openPaywallModal();
+    return false;
+}
+
+function saveSecurityState() {
+    let sig = generateSignature(subExpireUntil, subPlanType);
+    localStorage.setItem('_pz_exp', String(subExpireUntil));
+    localStorage.setItem('_pz_plan', subPlanType);
+    localStorage.setItem('_pz_sig', sig);
+    setCookie('_pz_exp', String(subExpireUntil));
+    setCookie('_pz_plan', subPlanType);
+    syncIndexedDB(subExpireUntil, subPlanType);
+}
+
+function applyServerSubscription(expireUntilMs, planType = 'paid') {
+    const now = Date.now();
+    isClockTampered = false;
+    localStorage.removeItem('_pz_clk_err');
+    setCookie('_pz_clk_err', '0');
+    localStorage.setItem('_pz_last_ts', String(now));
+    setCookie('_pz_last_ts', String(now));
+
+    subExpireUntil = Number(expireUntilMs) || 0;
+    subPlanType = planType;
+    saveSecurityState();
+    updateAttemptsUI();
+}
+
 function loadSecurityState() {
     let lsExp = parseInt(localStorage.getItem('_pz_exp') || '0', 10);
     let ckExp = parseInt(getCookie('_pz_exp') || '0', 10);
+    let savedPlan = localStorage.getItem('_pz_plan') || getCookie('_pz_plan') || 'trial';
     let savedSig = localStorage.getItem('_pz_sig');
     let candidateExp = Math.max(lsExp, ckExp);
 
-    if (candidateExp > 0 && savedSig === generateSignature(candidateExp)) {
+    if (candidateExp > 0 && savedSig === generateSignature(candidateExp, savedPlan)) {
         subExpireUntil = candidateExp;
+        subPlanType = savedPlan;
+    } else if (!localStorage.getItem('_pz_trial_started') && !API_BASE_URL) {
+        // Первый локальный запуск (пока сервер не подключён) — выдаём 7 дней триала
+        const now = Date.now();
+        localStorage.setItem('_pz_trial_started', String(now));
+        applyServerSubscription(now + TRIAL_DAYS * 24 * 60 * 60 * 1000, 'trial');
     } else {
         subExpireUntil = 0;
     }
@@ -328,132 +375,178 @@ function loadSecurityState() {
             getReq.onsuccess = () => {
                 if (getReq.result) {
                     let idbExp = getReq.result.expireUntil || 0;
-                    if (!isClockTampered && idbExp > subExpireUntil && savedSig === generateSignature(idbExp)) {
+                    let idbPlan = getReq.result.planType || 'trial';
+                    if (!isClockTampered && idbExp > subExpireUntil && savedSig === generateSignature(idbExp, idbPlan)) {
                         subExpireUntil = idbExp;
+                        subPlanType = idbPlan;
+                        saveSecurityState();
+                        updateAttemptsUI();
                     }
-                    saveSecurityState();
-                    updateAttemptsUI();
                 }
             };
         };
     }
-    updateAttemptsUI();
-}
 
-function saveSecurityState() {
-    let sig = generateSignature(subExpireUntil);
-    localStorage.setItem('_pz_exp', subExpireUntil);
-    localStorage.setItem('_pz_sig', sig);
-    setCookie('_pz_exp', subExpireUntil);
-    syncIndexedDB(subExpireUntil);
+    updateAttemptsUI();
+    checkLastDayWarning();
 }
 
 function updateAttemptsUI() {
     const counter = document.getElementById('attemptsCounter');
-    if (!counter) return;
+    const banner = document.getElementById('subWarningBanner');
+    const bannerText = document.getElementById('subWarningText');
+    const paywallText = document.getElementById('paywallStatusText');
+
     if (isClockTampered) {
-        counter.innerText = 'Сбой времени';
-        counter.style.color = 'var(--danger)';
+        if (counter) {
+            counter.innerText = 'Сбой времени';
+            counter.style.color = 'var(--danger)';
+        }
+        if (banner) banner.style.display = 'none';
         return;
     }
-    if (Date.now() < subExpireUntil) {
-        let daysLeft = Math.ceil((subExpireUntil - Date.now()) / (1000 * 60 * 60 * 24));
-        counter.innerText = daysLeft > 1000 ? `MAX Безлимит` : `MAX (${daysLeft} дн.)`;
-        counter.style.color = 'var(--success)';
-    } else {
-        counter.innerText = `🔒 MAX`;
-        counter.style.color = 'var(--text-muted)';
-    }
-}
 
-function getExpectedLicenseKey(devId) {
-    let cleanId = devId.trim().toUpperCase();
-    let hash = 5381;
-    let secret = cleanId + "_EMIMAX_PRO_SECRET_73";
-    for (let i = 0; i < secret.length; i++) {
-        hash = ((hash << 5) + hash) + secret.charCodeAt(i);
-        hash = hash & 0x7FFFFFFF;
-    }
-    return 'PRO-' + (hash % 900000 + 100000).toString();
-}
-
-function grantAccess(days, message) {
     const now = Date.now();
-    isClockTampered = false;
-    localStorage.removeItem('_pz_clk_err');
-    setCookie('_pz_clk_err', '0');
-    localStorage.setItem('_pz_last_ts', String(now));
-    setCookie('_pz_last_ts', String(now));
+    const isActive = now < subExpireUntil;
+    const daysLeft = isActive ? Math.ceil((subExpireUntil - now) / (1000 * 60 * 60 * 24)) : 0;
+    const expDateStr = subExpireUntil > 0 ? new Date(subExpireUntil).toLocaleDateString('ru-RU') : '';
 
-    subExpireUntil = now + (days * 24 * 60 * 60 * 1000);
-    saveSecurityState();
+    if (counter) {
+        if (isActive) {
+            const label = subPlanType === 'trial' ? 'Пробный' : 'Подписка';
+            counter.innerText = `${label}: ${daysLeft} дн.`;
+            counter.style.color = daysLeft <= 3 ? '#d97706' : 'var(--success)';
+        } else {
+            counter.innerText = '🔒 Подписка';
+            counter.style.color = 'var(--danger)';
+        }
+    }
+
+    // Жёлтый баннер за 3 дня до окончания
+    if (banner && bannerText) {
+        if (isActive && daysLeft <= 3) {
+            const what = subPlanType === 'trial' ? 'Пробный период' : 'Подписка';
+            bannerText.innerText = daysLeft === 1
+                ? `⏳ Сегодня последний день (${what.toLowerCase()})!`
+                : `⏳ ${what}: осталось ${daysLeft} дн. (до ${expDateStr})`;
+            banner.style.display = 'flex';
+        } else if (!isActive) {
+            bannerText.innerText = '🔒 Доступ истёк. Старые замеры открыты для просмотра.';
+            banner.style.display = 'flex';
+        } else {
+            banner.style.display = 'none';
+        }
+    }
+
+    if (paywallText) {
+        if (isActive) {
+            const what = subPlanType === 'trial' ? 'Пробный период активен' : 'Подписка активна';
+            paywallText.innerHTML = `${what} до <b>${expDateStr}</b> (осталось ${daysLeft} дн.). Можно продлить заранее через <b>ЮKassa</b> (СБП, карты, SberPay).`;
+        } else {
+            paywallText.innerHTML = `Срок доступа истёк. Старые замеры доступны для просмотра, а для новых замеров, расчёта смет и выгрузки оформите подписку через <b>ЮKassa</b> (СБП, карты, SberPay).`;
+        }
+    }
+}
+
+function checkLastDayWarning() {
+    if (!isSubscriptionActive()) return;
+    const daysLeft = Math.ceil((subExpireUntil - Date.now()) / (1000 * 60 * 60 * 24));
+    if (daysLeft === 1) {
+        const todayKey = new Date().toISOString().slice(0, 10);
+        if (localStorage.getItem('_pz_lastday_warn') !== todayKey) {
+            localStorage.setItem('_pz_lastday_warn', todayKey);
+            showToast('⏳ Сегодня последний день доступа — не забудьте продлить подписку!', 'error');
+        }
+    }
+}
+
+function openPaywallModal() {
     updateAttemptsUI();
+    const devEl = document.getElementById('deviceIdLabel');
+    if (devEl) devEl.innerText = deviceId;
+    const modal = document.getElementById('paywallModal');
+    if (modal) modal.style.display = 'flex';
+}
+
+function closePaywallModal() {
     const modal = document.getElementById('paywallModal');
     if (modal) modal.style.display = 'none';
-    showToast(message, 'success');
-    if (typeof performCalculation === 'function') performCalculation();
 }
 
-function activateByCode() {
-    let code = document.getElementById('licenseKeyInput').value.trim().toUpperCase();
-    let reversedCode = code.split('').reverse().join('');
-
-    if (reversedCode === 'IOVS-777-PIV') { // Личный мастер-код
-        grantAccess(3650, 'Вечный VIP-доступ MAX успешно активирован!');
-        return;
-    }
-    if (code === getExpectedLicenseKey(deviceId)) {
-        grantAccess(90, 'Подписка MAX на 3 месяца успешно активирована!');
-    } else {
-        showToast('Неверный ключ активации!', 'error');
-    }
-}
-
-function sendEmailToSupport() {
-    let subject = encodeURIComponent(`Покупка подписки eMiMax MAX (ID: ${deviceId})`);
-    let body = encodeURIComponent(`Здравствуйте! Хочу приобрести доступ MAX.\nМой ID: ${deviceId}`);
-    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
-}
-
-function copySupportInfo() {
-    if (navigator.clipboard) {
-        navigator.clipboard.writeText(SUPPORT_EMAIL).then(() => {
-            showToast(`Почта скопирована! ID: ${deviceId}`, 'success');
+function copyDeviceId() {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(deviceId).then(() => {
+            showToast(`ID скопирован: ${deviceId}`, 'success');
+        }).catch(() => {
+            showCustomPrompt('Скопируйте ID устройства:', deviceId, () => {});
         });
     } else {
-        prompt("Скопируйте адрес почты:", SUPPORT_EMAIL);
+        showCustomPrompt('Скопируйте ID устройства:', deviceId, () => {});
     }
 }
 
-// --- ИНТЕГРАЦИЯ RUSTORE BILLING ---
-function buyViaRuStore(productId = 'sub_1m_290') {
-    if (window.RuStoreBilling) {
-        showToast('Открываем окно оплаты RuStore...');
-        window.RuStoreBilling.purchaseProduct(productId);
-    } else {
-        showToast('Для оплаты установите приложение из RuStore или напишите на почту');
-        sendEmailToSupport();
+async function checkSubscriptionStatus(isManual = false) {
+    if (!API_BASE_URL) {
+        updateAttemptsUI();
+        if (isManual) showToast('Сервер оплаты ещё не подключён (режим локального теста)');
+        return;
+    }
+
+    if (isManual) showToast('Проверяем статус подписки...');
+    try {
+        const resp = await fetch(`${API_BASE_URL}/status?device_id=${encodeURIComponent(deviceId)}`, {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' }
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+
+        if (data && data.expire_until) {
+            applyServerSubscription(data.expire_until, data.plan_type || 'paid');
+            if (isManual) {
+                if (isSubscriptionActive()) {
+                    showToast('Подписка активна!', 'success');
+                    closePaywallModal();
+                } else {
+                    showToast('Активная подписка не найдена', 'error');
+                }
+            }
+        }
+    } catch (err) {
+        console.log('Оффлайн или ошибка проверки подписки:', err);
+        if (isManual) showToast('Нет связи с сервером. Проверьте интернет.', 'error');
     }
 }
 
-function restorePurchasesRuStore() {
-    if (window.RuStoreBilling) {
-        showToast('Проверяем покупки в RuStore...');
-        window.RuStoreBilling.restorePurchases();
-    } else {
-        showToast('RuStore не обнаружен на устройстве', 'error');
+async function startSubscriptionPayment(planId) {
+    if (!API_BASE_URL) {
+        showToast('Оплата через ЮKassa заработает после подключения сервера (Этап 2)', 'info');
+        return;
+    }
+
+    showToast('Создаём платёж в ЮKassa...');
+    try {
+        const resp = await fetch(`${API_BASE_URL}/create-payment`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                device_id: deviceId,
+                plan: planId
+            })
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+
+        if (data && data.confirmation_url) {
+            window.open(data.confirmation_url, '_blank');
+        } else {
+            showToast('Не удалось получить ссылку на оплату', 'error');
+        }
+    } catch (err) {
+        console.log('Ошибка создания платежа:', err);
+        showToast('Ошибка связи с сервером оплаты', 'error');
     }
 }
-
-window.onRuStorePurchaseSuccess = function(productId) {
-    if (productId === 'sub_1y_1990') {
-        grantAccess(365, 'Подписка MAX на 1 год успешно активирована!');
-    } else if (productId === 'sub_3m_690') {
-        grantAccess(90, 'Подписка MAX на 3 месяца успешно активирована!');
-    } else {
-        grantAccess(30, 'Подписка MAX на 1 месяц успешно активирована!');
-    }
-};
 
 // --- МУЛЬТИ-КОМНАТНЫЙ РЕЖИМ ---
 function createDefaultRoom(title = 'Комната 1') {
@@ -711,6 +804,8 @@ function getChecklistStorageKey() {
 }
 
 function startNewProject() {
+    if (!requireActiveSubscription('создания нового замера')) return;
+
     currentLoadedProjectId = null;
     document.getElementById('clientName').value = '';
     document.getElementById('clientAddress').value = '';
@@ -768,6 +863,8 @@ function getStoredProjects() {
 }
 
 function saveProject() {
+    if (!requireActiveSubscription('сохранения замера')) return;
+
     syncCurrentRoomState();
     let name = document.getElementById('clientName').value.trim();
     let address = document.getElementById('clientAddress').value.trim();
@@ -1137,6 +1234,7 @@ function restoreDatabase(event) {
 // --- ЕДИНАЯ СТАРТОВАЯ ИНИЦИАЛИЗАЦИЯ ПРИЛОЖЕНИЯ ---
 window.addEventListener('DOMContentLoaded', () => {
     loadSecurityState();
+    checkSubscriptionStatus(false);
     if (typeof loadUserPrices === 'function') loadUserPrices();
     applyViewMode();
     applyTheme();
