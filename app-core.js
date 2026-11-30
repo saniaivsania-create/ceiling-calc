@@ -261,7 +261,7 @@ function getCookie(name) {
     return matches ? decodeURIComponent(matches[1]) : null;
 }
 
-function syncIndexedDB(expireUntil, planType) {
+function syncIndexedDB(expireUntil, planType, trialStarted, lastTs) {
     if (!window.indexedDB) return;
     let req = indexedDB.open("ProZamerSecurityDB", 1);
     req.onupgradeneeded = (e) => {
@@ -271,19 +271,29 @@ function syncIndexedDB(expireUntil, planType) {
     req.onsuccess = (e) => {
         let db = e.target.result;
         let tx = db.transaction("sec", "readwrite");
-        tx.objectStore("sec").put({ expireUntil, planType }, "state");
+        tx.objectStore("sec").put({
+            expireUntil: expireUntil || 0,
+            planType: planType || 'trial',
+            trialStarted: trialStarted || 0,
+            lastTs: lastTs || Date.now()
+        }, "state");
     };
 }
 
 let subExpireUntil = 0;
 let subPlanType = 'trial'; // 'trial' | 'paid'
+let trialStartedAt = parseInt(localStorage.getItem('_pz_trial_started') || getCookie('_pz_trial_started') || '0', 10);
+let lastKnownTs = Math.max(
+    parseInt(localStorage.getItem('_pz_last_ts') || '0', 10),
+    parseInt(getCookie('_pz_last_ts') || '0', 10)
+);
 let isClockTampered = localStorage.getItem('_pz_clk_err') === '1' || getCookie('_pz_clk_err') === '1';
 
-function checkClockIntegrity() {
+function checkClockIntegrity(extraLastTs = 0) {
     const now = Date.now();
     const lsTs = parseInt(localStorage.getItem('_pz_last_ts') || '0', 10);
     const ckTs = parseInt(getCookie('_pz_last_ts') || '0', 10);
-    const lastSeenTimestamp = Math.max(lsTs, ckTs);
+    const lastSeenTimestamp = Math.max(lsTs, ckTs, lastKnownTs, extraLastTs || 0);
 
     if (lastSeenTimestamp > 0 && now < lastSeenTimestamp - CLOCK_ROLLBACK_TOLERANCE_MS) {
         isClockTampered = true;
@@ -296,8 +306,10 @@ function checkClockIntegrity() {
     }
 
     if (!isClockTampered && now > lastSeenTimestamp) {
+        lastKnownTs = now;
         localStorage.setItem('_pz_last_ts', String(now));
         setCookie('_pz_last_ts', String(now));
+        syncIndexedDB(subExpireUntil, subPlanType, trialStartedAt, lastKnownTs);
     }
 
     return !isClockTampered;
@@ -322,7 +334,11 @@ function saveSecurityState() {
     localStorage.setItem('_pz_sig', sig);
     setCookie('_pz_exp', String(subExpireUntil));
     setCookie('_pz_plan', subPlanType);
-    syncIndexedDB(subExpireUntil, subPlanType);
+    if (trialStartedAt > 0) {
+        localStorage.setItem('_pz_trial_started', String(trialStartedAt));
+        setCookie('_pz_trial_started', String(trialStartedAt));
+    }
+    syncIndexedDB(subExpireUntil, subPlanType, trialStartedAt, lastKnownTs || Date.now());
 }
 
 function applyServerSubscription(expireUntilMs, planType = 'paid') {
@@ -330,6 +346,7 @@ function applyServerSubscription(expireUntilMs, planType = 'paid') {
     isClockTampered = false;
     localStorage.removeItem('_pz_clk_err');
     setCookie('_pz_clk_err', '0');
+    lastKnownTs = now;
     localStorage.setItem('_pz_last_ts', String(now));
     setCookie('_pz_last_ts', String(now));
 
@@ -349,10 +366,12 @@ function loadSecurityState() {
     if (candidateExp > 0 && savedSig === generateSignature(candidateExp, savedPlan)) {
         subExpireUntil = candidateExp;
         subPlanType = savedPlan;
-    } else if (!localStorage.getItem('_pz_trial_started') && !API_BASE_URL) {
+    } else if (!trialStartedAt && !API_BASE_URL) {
         // Первый локальный запуск (пока сервер не подключён) — выдаём 7 дней триала
         const now = Date.now();
+        trialStartedAt = now;
         localStorage.setItem('_pz_trial_started', String(now));
+        setCookie('_pz_trial_started', String(now));
         applyServerSubscription(now + TRIAL_DAYS * 24 * 60 * 60 * 1000, 'trial');
     } else {
         subExpireUntil = 0;
@@ -376,12 +395,35 @@ function loadSecurityState() {
                 if (getReq.result) {
                     let idbExp = getReq.result.expireUntil || 0;
                     let idbPlan = getReq.result.planType || 'trial';
+                    let idbTrialStarted = parseInt(getReq.result.trialStarted || '0', 10);
+                    let idbLastTs = parseInt(getReq.result.lastTs || '0', 10);
+
+                    // Проверяем откат часов по метке из IndexedDB
+                    if (idbLastTs > 0 && !checkClockIntegrity(idbLastTs)) {
+                        subExpireUntil = 0;
+                        updateAttemptsUI();
+                        return;
+                    }
+
+                    // Если триал уже начинался раньше (например, после очистки кэша) — восстанавливаем исходную дату
+                    if (idbTrialStarted > 0 && (!trialStartedAt || idbTrialStarted < trialStartedAt)) {
+                        trialStartedAt = idbTrialStarted;
+                        localStorage.setItem('_pz_trial_started', String(trialStartedAt));
+                        setCookie('_pz_trial_started', String(trialStartedAt));
+                        if (subPlanType === 'trial') {
+                            let originalTrialExp = trialStartedAt + TRIAL_DAYS * 24 * 60 * 60 * 1000;
+                            if (subExpireUntil > originalTrialExp) {
+                                subExpireUntil = originalTrialExp;
+                            }
+                        }
+                    }
+
                     if (!isClockTampered && idbExp > subExpireUntil && savedSig === generateSignature(idbExp, idbPlan)) {
                         subExpireUntil = idbExp;
                         subPlanType = idbPlan;
-                        saveSecurityState();
-                        updateAttemptsUI();
                     }
+                    saveSecurityState();
+                    updateAttemptsUI();
                 }
             };
         };
@@ -1216,12 +1258,19 @@ function restoreDatabase(event) {
     reader.onload = function(e) {
         try {
             const data = JSON.parse(e.target.result);
-            if (Array.isArray(data)) {
+            const isValid = Array.isArray(data) && data.every(item =>
+                item &&
+                typeof item === 'object' &&
+                (typeof item.id === 'string' || typeof item.id === 'number') &&
+                typeof item.name === 'string' &&
+                (Array.isArray(item.rooms) || Array.isArray(item.points))
+            );
+            if (isValid) {
                 localStorage.setItem('pro_projects', JSON.stringify(data));
                 renderProjectsList();
                 showToast('База клиентов успешно восстановлена!', 'success');
             } else {
-                showToast('Неверный формат файла!', 'error');
+                showToast('Повреждённый или неверный файл базы!', 'error');
             }
         } catch (err) {
             showToast('Ошибка при чтении файла', 'error');
