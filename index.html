@@ -546,6 +546,21 @@
         </div>
     </div>
 
+    <!-- УНИВЕРСАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ (ЗАМЕНА БРАУЗЕРНОМУ CONFIRM) -->
+    <div class="modal-overlay" id="customConfirmModal" style="z-index: 30001; align-items: center; justify-content: center; padding: 16px;" onclick="closeCustomConfirm(false)">
+        <div class="bottom-sheet" onclick="event.stopPropagation()" style="transform: translateY(0); border-radius: 18px; max-height: none; padding: 20px; pointer-events: auto; max-width: 360px; width: 100%; margin: 0 auto; transition: none;">
+            <div class="sheet-header" style="margin-bottom: 12px;">
+                <span class="sheet-title" style="font-size: 15px;">Подтвердите действие</span>
+                <button class="btn" onclick="closeCustomConfirm(false)" style="padding: 4px 9px;">✖</button>
+            </div>
+            <div id="confirmMessage" style="font-size: 13px; color: var(--text-main); line-height: 1.45; margin-bottom: 16px;">Вы уверены?</div>
+            <div style="display: flex; gap: 8px;">
+                <button class="btn" onclick="closeCustomConfirm(false)" style="flex: 1; padding: 11px; font-size: 13px;">Отмена</button>
+                <button class="btn btn-primary" onclick="closeCustomConfirm(true)" style="flex: 1; padding: 11px; font-size: 13px;">Да</button>
+            </div>
+        </div>
+    </div>
+
     <!-- ШТОРКА ВЫГРУЗКИ И ЭКСПОРТА -->
     <div class="bottom-sheet-overlay" id="exportSheetOverlay" onclick="closeExportSheet()">
         <div class="bottom-sheet" onclick="event.stopPropagation()">
