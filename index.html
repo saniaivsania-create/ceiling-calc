@@ -546,21 +546,6 @@
         </div>
     </div>
 
-    <!-- ШТОРКА РЕДАКТИРОВАНИЯ СТЕНЫ -->
-    <div class="bottom-sheet-overlay" id="wallEditSheetOverlay" onclick="closeWallEditSheet()">
-        <div class="bottom-sheet" onclick="event.stopPropagation()">
-            <div class="sheet-handle"></div>
-            <div class="sheet-header">
-                <span class="sheet-title" id="wallEditSheetTitle">📏 Длина стены A–B</span>
-                <button class="btn" onclick="closeWallEditSheet()" style="padding: 6px 10px;">✖</button>
-            </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
-                <input type="text" inputmode="numeric" id="wallSheetInput" class="input-field" style="font-size: 20px; font-weight: 700; text-align: center; padding: 12px;" placeholder="0" onkeydown="if(event.key==='Enter') applyWallSheetValue()">
-                <button class="btn btn-primary" onclick="applyWallSheetValue()" style="padding: 14px 22px; font-size: 14px;">Применить</button>
-            </div>
-        </div>
-    </div>
-
     <!-- ШТОРКА ВЫГРУЗКИ И ЭКСПОРТА -->
     <div class="bottom-sheet-overlay" id="exportSheetOverlay" onclick="closeExportSheet()">
         <div class="bottom-sheet" onclick="event.stopPropagation()">
