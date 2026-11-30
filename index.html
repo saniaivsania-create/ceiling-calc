@@ -19,11 +19,17 @@
         <header>
             <div class="logo-title">📐 eMiMax</div>
             <div class="header-right">
-                <div class="attempts-counter" id="attemptsCounter">...</div>
+                <div class="attempts-counter" id="attemptsCounter" onclick="openPaywallModal()" style="cursor: pointer;" title="Статус подписки">...</div>
                 <button class="theme-toggle-btn" id="viewModeBtn" onclick="toggleViewMode()" title="Переключить вид">📑 Вкладки</button>
                 <button class="theme-toggle-btn" id="themeToggleBtn" onclick="toggleTheme()">☀️ День</button>
             </div>
         </header>
+
+        <!-- БАННЕР-НАПОМИНАНИЕ О ПОДПИСКЕ (показывается за 3 дня до конца) -->
+        <div id="subWarningBanner" style="display: none; align-items: center; justify-content: space-between; gap: 10px; background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; font-size: 12px; font-weight: 600;">
+            <span id="subWarningText">⏳ Пробный период скоро закончится</span>
+            <button class="btn btn-primary" onclick="openPaywallModal()" style="padding: 5px 10px; font-size: 11px; white-space: nowrap;">Продлить</button>
+        </div>
 
         <!-- КАРТОЧКА КЛИЕНТА И КОМНАТ -->
         <div class="section-card">
@@ -637,48 +643,54 @@
         </div>
     </div>
 
-    <!-- МОДАЛЬНОЕ ОКНО: АКТИВАЦИЯ И ПОДПИСКА MAX -->
-    <div class="modal-overlay" id="paywallModal">
-        <div class="modal-content">
-            <div style="font-size: 32px;">👑</div>
-            <div style="font-size: 16px; font-weight: 700;">Доступ eMiMax MAX</div>
-            <div style="font-size: 12px; color: var(--text-muted); line-height: 1.4;">
-                Для расчёта сметы и выгрузки оформите подписку <b>MAX</b> через <b>RuStore</b>. Доступен бесплатный пробный период, оплата восстанавливается на любом устройстве.
+    <!-- МОДАЛЬНОЕ ОКНО: ПОДПИСКА eMiMax -->
+    <div class="modal-overlay" id="paywallModal" onclick="closePaywallModal()">
+        <div class="modal-content" onclick="event.stopPropagation()">
+            <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+                <div style="font-size: 16px; font-weight: 700;">👑 Подписка eMiMax</div>
+                <button class="btn" onclick="closePaywallModal()" style="padding: 6px 10px;" title="Закрыть">✖</button>
             </div>
-            
+
+            <div id="paywallStatusText" style="font-size: 12px; color: var(--text-muted); line-height: 1.4;">
+                Оформите подписку для создания новых замеров, расчёта смет и выгрузки. Оплата через <b>ЮKassa</b> (СБП, банковские карты, SberPay).
+            </div>
+
             <div style="background: var(--sub-block-bg); border: 1px solid var(--border); padding: 10px 12px; border-radius: 10px; text-align: center;">
                 <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">СТАРТ (1 МЕСЯЦ)</div>
                 <div style="font-size: 20px; font-weight: 800; margin: 2px 0;">290 ₽</div>
                 <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">Безлимит на 30 дней</div>
-                <button class="btn btn-primary" onclick="buyViaRuStore('sub_1m_290')" style="width: 100%; padding: 10px; font-size: 13px;">🛒 Выбрать на 1 месяц</button>
+                <button class="btn btn-primary" onclick="startSubscriptionPayment('1m')" style="width: 100%; padding: 10px; font-size: 13px;">💳 Оплатить 1 месяц</button>
             </div>
 
             <div style="background: var(--sub-block-bg); border: 1px solid var(--border); padding: 10px 12px; border-radius: 10px; text-align: center;">
                 <div style="font-size: 11px; color: var(--text-muted); font-weight: 700;">СЕЗОН (3 МЕСЯЦА)</div>
                 <div style="font-size: 20px; font-weight: 800; margin: 2px 0;">690 ₽</div>
                 <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">230 ₽ в месяц. Безлимит на сезон</div>
-                <button class="btn btn-primary" onclick="buyViaRuStore('sub_3m_690')" style="width: 100%; padding: 10px; font-size: 13px;">🛒 Выбрать на 3 месяца</button>
+                <button class="btn btn-primary" onclick="startSubscriptionPayment('3m')" style="width: 100%; padding: 10px; font-size: 13px;">💳 Оплатить 3 месяца</button>
             </div>
 
             <div style="background: var(--sub-block-bg); border: 1px solid var(--accent); padding: 10px 12px; border-radius: 10px; text-align: center;">
                 <div style="font-size: 11px; color: var(--accent); font-weight: 700;">ВЫГОДНЫЙ MAX (1 ГОД)</div>
                 <div style="font-size: 20px; font-weight: 800; margin: 2px 0;">1 990 ₽</div>
                 <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">~165 ₽ в месяц. Полный год без ограничений</div>
-                <button class="btn btn-primary" onclick="buyViaRuStore('sub_1y_1990')" style="width: 100%; padding: 10px; font-size: 13px; background: var(--indigo-main);">👑 Выбрать на 1 год</button>
+                <button class="btn btn-primary" onclick="startSubscriptionPayment('1y')" style="width: 100%; padding: 10px; font-size: 13px; background: var(--indigo-main);">👑 Оплатить 1 год</button>
             </div>
 
-            <button class="btn" onclick="restorePurchasesRuStore()" style="width: 100%; padding: 10px; font-size: 12px; background: var(--card-bg); border: 1px solid var(--border);">
-                🔄 Уже оплачивали? Восстановить покупки
+            <button class="btn" onclick="checkSubscriptionStatus(true)" style="width: 100%; padding: 10px; font-size: 12px; background: var(--card-bg); border: 1px solid var(--border);">
+                🔄 Уже оплачивали? Проверить статус
             </button>
 
             <div class="device-id-box" style="margin-top: 4px;">
-                <div>ID устройства: <b id="deviceIdLabel" style="color: var(--text-main); font-size: 13px;">—</b></div>
-                <div style="font-size: 11px;">Почта техподдержки: <b>Prilojeniea-p-k@mail.ru</b></div>
+                <div style="display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap;">
+                    <span>ID устройства: <b id="deviceIdLabel" style="color: var(--text-main); font-size: 13px;">—</b></span>
+                    <button class="btn" onclick="copyDeviceId()" style="padding: 3px 8px; font-size: 11px;" title="Скопировать ID">📋 Копировать</button>
+                </div>
+                <div style="font-size: 11px; margin-top: 4px;">Поддержка: <b>Prilojeniea-p-k@mail.ru</b></div>
             </div>
 
-            <div style="display: flex; gap: 6px;">
-                <input type="text" id="licenseKeyInput" class="input-field" placeholder="Ключ активации (если есть)">
-                <button class="btn btn-primary" onclick="activateByCode()" style="white-space: nowrap; padding: 0 16px;">Применить</button>
+            <div style="display: flex; justify-content: center; gap: 12px; font-size: 11px; color: var(--text-muted);">
+                <a href="offer.html" target="_blank" style="color: var(--text-muted);">Оферта</a>
+                <a href="privacy.html" target="_blank" style="color: var(--text-muted);">Политика конфиденциальности</a>
             </div>
         </div>
     </div>
