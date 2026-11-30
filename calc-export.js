@@ -121,9 +121,10 @@ function performCalculation() {
             if (typeof updateHint === 'function') updateHint();
             if (typeof drawSketch === 'function') drawSketch();
         }
-        if (typeof isSubscriptionActive === 'function' && !isSubscriptionActive()) {
-            let modal = document.getElementById('paywallModal');
-            if (modal) modal.style.display = 'flex';
+        if (typeof requireActiveSubscription === 'function') {
+            if (!requireActiveSubscription('расчёта сметы')) return;
+        } else if (typeof isSubscriptionActive === 'function' && !isSubscriptionActive()) {
+            if (typeof openPaywallModal === 'function') openPaywallModal();
             return;
         }
         if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
@@ -408,6 +409,44 @@ function calculateActiveRoomDetails(globalTotal) {
         `──────────────────\n` +
         `💰 ИТОГО К ОПЛАТЕ: ${Math.round(total).toLocaleString()} ₽` +
         (rooms && rooms.length > 1 ? `\n🏢 ВСЕ КОМНАТЫ: ${Math.round(globalTotal).toLocaleString()} ₽` : '');
+
+    buildFactoryText();
+}
+
+function buildFactoryText() {
+    if (!lastCalcData) return '';
+    let exportDiags = document.getElementById('exportDiagsCheckbox')?.checked;
+    let innerFactoryText = '';
+    if (lastCalcData.innerElements.length > 0) {
+        innerFactoryText = `🚪 ВНУТРЕННИЕ ВЫРЕЗЫ И КОРОБА:\n` +
+            lastCalcData.innerElements.map(item => {
+                let bindsStr = item.bindingsList.length > 0 
+                    ? item.bindingsList.map(b => `    • ${b}`).join('\n') 
+                    : '    • по центру';
+                return `  • ${item.name}: ${item.perimM} м.п.\n${bindsStr}`;
+            }).join('\n') + `\n`;
+    }
+
+    lastFactoryText =
+        `🏭 ЗАКАЗ В ЦЕХ НА РАСКРОЙ ПОЛОТНА\n` +
+        `📍 Объект: ${lastCalcData.clientName} (${lastCalcData.clientAddr})\n` +
+        `⚠️ ВНИМАНИЕ: Размеры указаны БЕЗ УСАДКИ (чистый габарит комнаты)!\n` +
+        `──────────────────\n` +
+        `📐 Чистая площадь: ${lastCalcData.area} м² | Периметр: ${lastCalcData.perimeter} м.п. | Углов комнаты: ${lastCalcData.roomAngles} шт.` +
+        (lastCalcData.countHatchAngles > 0 ? ` (углов коробов: ${lastCalcData.countHatchAngles} шт.)` : '') + `\n` +
+        innerFactoryText +
+        `📏 СТЕНЫ (чистые):\n` +
+        lastCalcData.wallsData.map(w => `  • Стена ${w.name}: ${w.m} м (${w.cm} см)`).join('\n') + `\n` +
+        ((lastCalcData.diags.length > 0 && exportDiags) ? `📐 ДИАГОНАЛИ (чистые):\n` + lastCalcData.diags.map(d => `  • Диагональ ${d.name}${d.isCustom ? ' [ручной замер]' : ''}: ${(d.len / 100).toFixed(2)} м (${d.len} см)`).join('\n') : '');
+    return lastFactoryText;
+}
+
+function normalizePhoneForMessenger(rawPhone) {
+    let clean = (rawPhone || '').replace(/\D/g, '');
+    if (clean.length === 11 && clean.startsWith('8')) {
+        clean = '7' + clean.slice(1);
+    }
+    return clean;
 }
 
 function selectExportFormat(fmt) {
@@ -424,6 +463,7 @@ function selectExportTheme(thm) {
 }
 
 function openExportSheet() {
+    if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('выгрузки сметы')) return;
     if (!lastCalcData || points.length < 3) {
         showToast('Сначала начертите комнату и нажмите «РАССЧИТАТЬ СМЕТУ»!', 'error');
         return;
@@ -436,6 +476,7 @@ function closeExportSheet() {
 }
 
 function triggerCombinedShare(target) {
+    if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('выгрузки сметы')) return;
     let isClient = (target === 'client');
     if (!lastCalcData) {
         showToast('Сначала нажмите «РАССЧИТАТЬ СМЕТУ»!', 'error');
@@ -444,29 +485,7 @@ function triggerCombinedShare(target) {
     closeExportSheet();
 
     if (target === 'factory') {
-        let exportDiags = document.getElementById('exportDiagsCheckbox')?.checked;
-        let innerFactoryText = '';
-        if (lastCalcData.innerElements.length > 0) {
-            innerFactoryText = `🚪 ВНУТРЕННИЕ ВЫРЕЗЫ И КОРОБА:\n` +
-                lastCalcData.innerElements.map(item => {
-                    let bindsStr = item.bindingsList.length > 0 
-                        ? item.bindingsList.map(b => `    • ${b}`).join('\n') 
-                        : '    • по центру';
-                    return `  • ${item.name}: ${item.perimM} м.п.\n${bindsStr}`;
-                }).join('\n') + `\n`;
-        }
-
-        lastFactoryText =
-            `🏭 ЗАКАЗ В ЦЕХ НА РАСКРОЙ ПОЛОТНА\n` +
-            `📍 Объект: ${lastCalcData.clientName} (${lastCalcData.clientAddr})\n` +
-            `⚠️ ВНИМАНИЕ: Размеры указаны БЕЗ УСАДКИ (чистый габарит комнаты)!\n` +
-            `──────────────────\n` +
-            `📐 Чистая площадь: ${lastCalcData.area} м² | Периметр: ${lastCalcData.perimeter} м.п. | Углов комнаты: ${lastCalcData.roomAngles} шт.` +
-            (lastCalcData.countHatchAngles > 0 ? ` (углов коробов: ${lastCalcData.countHatchAngles} шт.)` : '') + `\n` +
-            innerFactoryText +
-            `📏 СТЕНЫ (чистые):\n` +
-            lastCalcData.wallsData.map(w => `  • Стена ${w.name}: ${w.m} м (${w.cm} см)`).join('\n') + `\n` +
-            ((lastCalcData.diags.length > 0 && exportDiags) ? `📐 ДИАГОНАЛИ (чистые):\n` + lastCalcData.diags.map(d => `  • Диагональ ${d.name}${d.isCustom ? ' [ручной замер]' : ''}: ${(d.len / 100).toFixed(2)} м (${d.len} см)`).join('\n') : '');
+        buildFactoryText();
     }
 
     if (selectedExportFormat === 'png') {
@@ -481,28 +500,47 @@ function triggerCombinedShare(target) {
 }
 
 function shareDirectTelegram(target) {
+    if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('отправки в Telegram')) return;
     closeExportSheet();
-    let text = target === 'client' ? lastEstimateText : lastFactoryText;
+    let text = target === 'client' ? lastEstimateText : buildFactoryText();
     if (!text) { showToast('Сначала рассчитайте смету!', 'error'); return; }
     if (navigator.clipboard) {
         navigator.clipboard.writeText(text).then(() => {
             showToast('📋 Текст скопирован! Открываю Telegram...', 'success');
-        });
+        }).catch(() => {});
     }
     window.location.href = "tg://";
 }
 
 function shareDirectMax(target) {
+    if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('отправки в MAX')) return;
     closeExportSheet();
-    let text = target === 'client' ? lastEstimateText : lastFactoryText;
+    let text = target === 'client' ? lastEstimateText : buildFactoryText();
     if (!text) { showToast('Сначала рассчитайте смету!', 'error'); return; }
     let rawPhone = lastCalcData?.clientPhone || document.getElementById('clientPhone')?.value || '';
-    let cleanPhone = rawPhone.replace(/\D/g, '');
+    let cleanPhone = normalizePhoneForMessenger(rawPhone);
     let url = cleanPhone ? `https://max.ru/${cleanPhone}` : `https://max.ru/`;
     if (navigator.clipboard) {
         navigator.clipboard.writeText(text).then(() => {
             showToast('📋 Текст скопирован! Открываю MAX...', 'success');
-        });
+        }).catch(() => {});
+    }
+    window.open(url, '_blank');
+}
+
+function shareDirectWhatsApp(target) {
+    if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('отправки в WhatsApp')) return;
+    closeExportSheet();
+    let text = target === 'client' ? lastEstimateText : buildFactoryText();
+    if (!text) { showToast('Сначала рассчитайте смету!', 'error'); return; }
+    let rawPhone = lastCalcData?.clientPhone || document.getElementById('clientPhone')?.value || '';
+    let cleanPhone = normalizePhoneForMessenger(rawPhone);
+    let encodedText = encodeURIComponent(text);
+    let url = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(() => {
+            showToast('📋 Текст скопирован! Открываю WhatsApp...', 'success');
+        }).catch(() => {});
     }
     window.open(url, '_blank');
 }
@@ -636,7 +674,6 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
     centerX /= drawPts.length;
     centerY /= drawPts.length;
 
-    // Заранее бронируем зоны под кружки и буквы углов комнаты, чтобы подписи на них не наезжали
     drawPts.forEach(p => {
         renderedBadges.push({ x: p.x, y: p.y, w: 18, h: 18 });
         let vx = p.x - centerX, vy = p.y - centerY, vLen = Math.hypot(vx, vy) || 1;
@@ -644,7 +681,6 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
         renderedBadges.push({ x: lx, y: ly, w: 18, h: 18 });
     });
 
-    // Заранее бронируем зоны под синие кружки углов внутренних коробов (1, 2, 3...)
     const drawInnerElements = (innerElements || []).map(el => {
         if (el.type === 'poly' && el.pts && el.pts.length >= 3) {
             let mappedPts = el.pts.map(pt => mapPt(pt));
@@ -1379,22 +1415,57 @@ function buildGlobalSummary() {
 }
 
 function shareGlobalSummary() {
+    if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('отправки сводки')) return;
     if (!globalSummaryText) {
-        showToast('Сначала нажмите «Обновить»!', 'error');
+        showToast('Сначала рассчитайте смету!', 'error');
         return;
     }
     if (navigator.clipboard) {
         navigator.clipboard.writeText(globalSummaryText).then(() => {
             showToast('📋 Сводка скопирована! Открываю Telegram...', 'success');
-        });
+        }).catch(() => {});
     }
     window.location.href = "tg://";
+}
+
+function shareGlobalSummaryMax() {
+    if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('отправки сводки')) return;
+    if (!globalSummaryText) {
+        showToast('Сначала рассчитайте смету!', 'error');
+        return;
+    }
+    let cleanPhone = normalizePhoneForMessenger(document.getElementById('clientPhone')?.value || '');
+    let url = cleanPhone ? `https://max.ru/${cleanPhone}` : `https://max.ru/`;
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(globalSummaryText).then(() => {
+            showToast('📋 Сводка скопирована! Открываю MAX...', 'success');
+        }).catch(() => {});
+    }
+    window.open(url, '_blank');
+}
+
+function shareGlobalSummaryWhatsApp() {
+    if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('отправки сводки')) return;
+    if (!globalSummaryText) {
+        showToast('Сначала рассчитайте смету!', 'error');
+        return;
+    }
+    let cleanPhone = normalizePhoneForMessenger(document.getElementById('clientPhone')?.value || '');
+    let encodedText = encodeURIComponent(globalSummaryText);
+    let url = cleanPhone ? `https://wa.me/${cleanPhone}?text=${encodedText}` : `https://wa.me/?text=${encodedText}`;
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(globalSummaryText).then(() => {
+            showToast('📋 Сводка скопирована! Открываю WhatsApp...', 'success');
+        }).catch(() => {});
+    }
+    window.open(url, '_blank');
 }
 
 // ==========================================================================
 // УНИВЕРСАЛЬНАЯ ВЫГРУЗКА ЗАКАЗА ДЛЯ 1С (CSV UTF-8 BOM, разделитель ;)
 // ==========================================================================
 function exportTo1C() {
+    if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('выгрузки для 1С')) return;
     if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
     if (typeof rooms === 'undefined' || !rooms.length) {
         showToast('Нет комнат для выгрузки!', 'error');
