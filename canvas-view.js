@@ -484,6 +484,57 @@ function fitToScreen(forceFit = false) {
     drawSketch();
 }
 
+// --- ИТЕРАТИВНОЕ ВЫРАВНИВАНИЕ СВЯЗЕЙ (СТЕНЫ + ДИАГОНАЛИ) ---
+function relaxPolygonConstraints(iterations = 20, wallTargetCmMap = null) {
+    if (points.length < 3) return;
+    let wallCount = getWallCount();
+    let wallConstraints = [];
+    for (let i = 0; i < wallCount; i++) {
+        let cm = (wallTargetCmMap && wallTargetCmMap[i] > 0) ? wallTargetCmMap[i] : 0;
+        if (!cm) {
+            let inp = document.getElementById(`wall-input-${i}`);
+            cm = inp ? parseInt(inp.value, 10) : 0;
+        }
+        if (cm && cm > 0) {
+            wallConstraints.push({ a: i, b: (i + 1) % points.length, targetPx: cm / cmPerPixel });
+        }
+    }
+
+    let diagConstraints = [];
+    if (isClosed && customDiagonals.length > 0) {
+        customDiagonals.forEach(cd => {
+            if (cd.lenCm > 0 && points[cd.fromIdx] && points[cd.toIdx]) {
+                diagConstraints.push({ a: cd.fromIdx, b: cd.toIdx, targetPx: cd.lenCm / cmPerPixel });
+            }
+        });
+    }
+
+    if (wallConstraints.length === 0 && diagConstraints.length === 0) return;
+
+    for (let iter = 0; iter < iterations; iter++) {
+        for (let c of wallConstraints) {
+            let p1 = points[c.a], p2 = points[c.b];
+            if (!p1 || !p2) continue;
+            let dx = p2.x - p1.x, dy = p2.y - p1.y;
+            let dist = Math.hypot(dx, dy);
+            if (dist < 0.001) continue;
+            let diff = ((dist - c.targetPx) / dist) * 0.5;
+            p1.x += dx * diff; p1.y += dy * diff;
+            p2.x -= dx * diff; p2.y -= dy * diff;
+        }
+        for (let c of diagConstraints) {
+            let p1 = points[c.a], p2 = points[c.b];
+            if (!p1 || !p2) continue;
+            let dx = p2.x - p1.x, dy = p2.y - p1.y;
+            let dist = Math.hypot(dx, dy);
+            if (dist < 0.001) continue;
+            let diff = ((dist - c.targetPx) / dist) * 0.5;
+            p1.x += dx * diff; p1.y += dy * diff;
+            p2.x -= dx * diff; p2.y -= dy * diff;
+        }
+    }
+}
+
 function getCleanDiagonals() {
     let diags = [];
     if (!isClosed || points.length < 4) return diags;
@@ -533,6 +584,7 @@ function applyDiagonalLength(fromIdx, toIdx, targetCm) {
             for (let k = i2; k < points.length; k++) { points[k].x += shiftX; points[k].y += shiftY; }
         }
     }
+    relaxPolygonConstraints(20);
     fitToScreen(false); syncInputsValuesOnly(); rebuildDiagonalInputs(); drawSketch();
     if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
     showToast(`Диагональ выставлена: ${targetCm} см`, 'success');
@@ -667,13 +719,39 @@ function getWallOptionsHtml(selectedWallIdx) {
     return html;
 }
 
+function getBindingTargetOptionsHtml(selectedVal = 'wall_0') {
+    let count = getWallCount();
+    let wallsHtml = '';
+    for (let i = 0; i < count; i++) {
+        let p1 = points[i], p2 = points[(i + 1) % points.length];
+        if (p1 && p2) {
+            let val = `wall_${i}`;
+            wallsHtml += `<option value="${val}" ${selectedVal === val ? 'selected' : ''}>Стена ${p1.label}–${p2.label}</option>`;
+        }
+    }
+    let cornersHtml = '';
+    points.forEach((p, idx) => {
+        let val = `corner_${idx}`;
+        cornersHtml += `<option value="${val}" ${selectedVal === val ? 'selected' : ''}>Угол ${p.label}</option>`;
+    });
+    return `<optgroup label="Стены">${wallsHtml}</optgroup><optgroup label="Углы">${cornersHtml}</optgroup>`;
+}
+
 function addInnerWallBindingRow(wallIdx = 0, distVal = '', bindData = null) {
     const container = document.getElementById('innerWallBindingsContainer'); if (!container) return;
     let el = innerElements[selectedInnerIdx]; if (!el) return;
     let row = document.createElement('div'); row.className = 'inner-binding-row'; row.style.cssText = 'display: grid; grid-template-columns: 0.9fr 1.2fr 1fr auto; gap: 4px; align-items: center;';
-    let vIdx = 0, tCorner = '';
-    if (bindData) { vIdx = bindData.vertexIdx !== undefined ? bindData.vertexIdx : 0; tCorner = bindData.targetCornerIdx !== undefined ? bindData.targetCornerIdx : ''; }
-    else {
+    let vIdx = 0;
+    let selectedTarget = `wall_${wallIdx}`;
+    if (bindData) {
+        vIdx = bindData.vertexIdx !== undefined ? bindData.vertexIdx : 0;
+        if (bindData.targetCornerIdx !== undefined && bindData.targetCornerIdx !== null) {
+            selectedTarget = `corner_${bindData.targetCornerIdx}`;
+        } else {
+            let wIdx = bindData.targetWallIdx !== undefined ? bindData.targetWallIdx : (bindData.wallIdx || 0);
+            selectedTarget = `wall_${wIdx}`;
+        }
+    } else {
         if (el.type === 'poly' && el.pts) {
             let existingRows = container.querySelectorAll('.inner-binding-row');
             if (existingRows.length > 0) {
@@ -682,16 +760,13 @@ function addInnerWallBindingRow(wallIdx = 0, distVal = '', bindData = null) {
             }
         }
     }
-    row.setAttribute('data-target-corner', tCorner);
     let sourceHtml = '';
     if (el.type === 'poly' && el.pts) {
         sourceHtml = `<select class="dir-select inner-bind-source" style="padding: 6px 2px; font-size: 11px;">`;
         for (let i = 0; i < el.pts.length; i++) sourceHtml += `<option value="${i}" ${i === vIdx ? 'selected' : ''}>Угол ${i + 1}</option>`;
         sourceHtml += `</select>`;
     } else { sourceHtml = `<div style="font-size:11px; color:var(--text-muted); text-align:center; background:var(--input-bg); padding:6px 0; border-radius:6px; border:1px solid var(--border);">Край</div><input type="hidden" class="inner-bind-source" value="0">`; }
-    let selectHtml = '';
-    if (tCorner !== '' && tCorner !== null && !isNaN(tCorner)) selectHtml = `<select class="dir-select inner-bind-wall" style="padding: 6px 2px; font-size: 11px;">${getCornerLetterOptionsHtml(parseInt(tCorner))}</select>`;
-    else selectHtml = `<select class="dir-select inner-bind-wall" style="padding: 6px 2px; font-size: 11px;">${getWallOptionsHtml(wallIdx)}</select>`;
+    let selectHtml = `<select class="dir-select inner-bind-wall" style="padding: 6px 2px; font-size: 11px;">${getBindingTargetOptionsHtml(selectedTarget)}</select>`;
     row.innerHTML = `${sourceHtml}${selectHtml}<input type="text" inputmode="numeric" class="input-field inner-bind-dist" placeholder="0" value="${distVal}" oninput="this.value = formatLaserShift(this.value)" style="font-weight: 700; text-align: center; font-size: 12px; padding: 6px 2px;"><button class="checklist-act-btn" type="button" style="color: var(--danger); font-size: 13px; padding: 6px 8px;" onclick="this.parentElement.remove()" title="Удалить">✖</button>`;
     container.appendChild(row);
 }
@@ -753,12 +828,18 @@ function applyInnerSheetSettings() {
     bindingRows.forEach(row => {
         let sourceSelect = row.querySelector('.inner-bind-source'), wallSelect = row.querySelector('.inner-bind-wall'), distInput = row.querySelector('.inner-bind-dist');
         if (!wallSelect || !distInput) return;
-        let selectedVal = parseInt(wallSelect.value, 10), distCm = parseInt(distInput.value, 10);
-        let vIdx = sourceSelect ? parseInt(sourceSelect.value, 10) : 0, tCornerStr = row.getAttribute('data-target-corner');
+        let rawVal = String(wallSelect.value || '');
+        let distCm = parseInt(distInput.value, 10);
+        let vIdx = sourceSelect ? parseInt(sourceSelect.value, 10) : 0;
         if (distCm && distCm >= 1 && distCm <= 5000) {
             let bindObj = { vertexIdx: vIdx, distCm: distCm };
-            if (tCornerStr !== '' && tCornerStr !== null) bindObj.targetCornerIdx = selectedVal;
-            else bindObj.targetWallIdx = selectedVal;
+            if (rawVal.startsWith('corner_')) {
+                bindObj.targetCornerIdx = parseInt(rawVal.replace('corner_', ''), 10);
+            } else if (rawVal.startsWith('wall_')) {
+                bindObj.targetWallIdx = parseInt(rawVal.replace('wall_', ''), 10);
+            } else {
+                bindObj.targetWallIdx = parseInt(rawVal, 10) || 0;
+            }
             el.customBindings.push(bindObj);
             applySingleBindingShift(el, bindObj, distCm);
         }
@@ -1406,22 +1487,70 @@ function onWallLengthEdit(wallIndex, valStr) {
     p2.x = newP2x; p2.y = newP2y;
     for (let j = wallIndex + 2; j < points.length; j++) { points[j].x += shiftX; points[j].y += shiftY; }
     if (isClosed && wallIndex === points.length - 1) { points[0].x += shiftX; points[0].y += shiftY; }
+    if (isClosed && points.length >= 3) {
+        relaxPolygonConstraints(20, { [wallIndex]: cm });
+    }
     fitToScreen(false); drawSketch(); if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
 }
 
 function onWallDirEdit(wallIndex) { buildSketchFromTable(); }
 
 function buildSketchFromTable() {
-    if (points.length < 3) return; saveState(); cmPerPixel = 2.5; let newPts = [{ x: 0, y: 0, label: 'A' }];
-    for (let i = 0; i < points.length - 1; i++) {
-        let lenInput = document.getElementById(`wall-input-${i}`), dirSelect = document.getElementById(`wall-dir-${i}`);
-        let cm = lenInput ? (parseInt(lenInput.value, 10) || 200) : 200, dir = dirSelect ? dirSelect.value : 'R', px = cm / cmPerPixel;
-        let prev = newPts[i], nx = prev.x, ny = prev.y;
-        if (dir === 'U') ny -= px; else if (dir === 'D') ny += px; else if (dir === 'R') nx += px; else if (dir === 'L') nx -= px;
-        newPts.push({ x: nx, y: ny, label: getPointLabel(i + 1) });
+    if (points.length < 3) return;
+    saveState();
+    cmPerPixel = 2.5;
+    let n = points.length;
+    let edges = [];
+    let wallTargets = {};
+    let totalLenPx = 0;
+
+    for (let i = 0; i < n; i++) {
+        let lenInput = document.getElementById(`wall-input-${i}`);
+        let dirSelect = document.getElementById(`wall-dir-${i}`);
+        let cm = lenInput ? (parseInt(lenInput.value, 10) || 200) : 200;
+        let dir = dirSelect ? dirSelect.value : 'R';
+        let px = cm / cmPerPixel;
+        wallTargets[i] = cm;
+        totalLenPx += px;
+        let dx = 0, dy = 0;
+        if (dir === 'U') dy = -px;
+        else if (dir === 'D') dy = px;
+        else if (dir === 'R') dx = px;
+        else if (dir === 'L') dx = -px;
+        edges.push({ dx, dy, px });
     }
-    points = newPts; isClosed = true; fitToScreen(true); rebuildWallInputs(); rebuildDiagonalInputs(); updateHint(); drawSketch();
-    if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState(); showToast('Чертёж перестроен по размерам', 'success');
+
+    // Распределяем невязку замыкания пропорционально длинам, чтобы учесть последнюю стену
+    let sumDx = 0, sumDy = 0;
+    edges.forEach(e => { sumDx += e.dx; sumDy += e.dy; });
+    if (totalLenPx > 0 && (Math.abs(sumDx) > 0.01 || Math.abs(sumDy) > 0.01)) {
+        edges.forEach(e => {
+            let weight = e.px / totalLenPx;
+            e.dx -= sumDx * weight;
+            e.dy -= sumDy * weight;
+        });
+    }
+
+    let newPts = [{ x: 0, y: 0, label: 'A' }];
+    for (let i = 0; i < n - 1; i++) {
+        let prev = newPts[i];
+        newPts.push({
+            x: prev.x + edges[i].dx,
+            y: prev.y + edges[i].dy,
+            label: getPointLabel(i + 1)
+        });
+    }
+
+    points = newPts;
+    isClosed = true;
+    relaxPolygonConstraints(20, wallTargets);
+    fitToScreen(true);
+    rebuildWallInputs();
+    rebuildDiagonalInputs();
+    updateHint();
+    drawSketch();
+    if (typeof syncCurrentRoomState === 'function') syncCurrentRoomState();
+    showToast('Чертёж перестроен по размерам', 'success');
 }
 
 function createFromTablePreset() {
