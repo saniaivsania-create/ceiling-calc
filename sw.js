@@ -1,4 +1,4 @@
-const CACHE_NAME = 'emimax-offline-v110';
+const CACHE_NAME = 'emimax-offline-v111';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
