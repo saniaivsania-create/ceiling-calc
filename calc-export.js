@@ -1327,7 +1327,7 @@ function buildGlobalSummary() {
         tPerim += perimM;
         tInsert += cIns;
         tInnerPerim += innerPerim;
-        tAngles += (r.points.length + extraAngles);
+        tAngles += r.points.length;
         tHatchAngles += hAngs;
         
         cLights += (parseFloat(r.countLights) || 0);
