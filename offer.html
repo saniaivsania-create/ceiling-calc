@@ -8,11 +8,27 @@
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.6; color: #222; max-width: 800px; margin: 0 auto; padding: 20px; background: #f9f9fb; }
     .card { background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 20px; }
     h1, h2 { color: #111; margin-top: 0; }
-    .tariffs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin: 20px 0; }
-    .tariff { border: 1px solid #e0e0e6; border-radius: 10px; padding: 16px; background: #fcfcfd; }
+    .trial-note { background: #eef6ff; border: 1px solid #bfdbfe; color: #1e3a8a; padding: 12px 14px; border-radius: 10px; font-size: 14px; margin: 14px 0 18px; }
+    .tariffs { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin: 20px 0 0; }
+    .tariff { border: 1px solid #e0e0e6; border-radius: 10px; padding: 16px; background: #fcfcfd; display: flex; flex-direction: column; justify-content: space-between; }
     .price { font-size: 24px; font-weight: 700; color: #0b57d0; margin: 8px 0; }
-    .small { font-size: 14px; color: #555; }
+    .small { font-size: 14px; color: #555; margin-bottom: 14px; }
     a { color: #0b57d0; }
+    .pay-btn { width: 100%; padding: 11px 14px; background: #0b57d0; color: #fff; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .pay-btn:hover { background: #0842a0; }
+
+    /* Окно оформления оплаты */
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); align-items: center; justify-content: center; padding: 16px; z-index: 9999; }
+    .modal-box { background: #fff; width: 100%; max-width: 420px; border-radius: 12px; padding: 22px; box-shadow: 0 12px 30px rgba(0,0,0,0.2); }
+    .modal-box h3 { margin: 0 0 8px; font-size: 20px; color: #111; }
+    .modal-plan { font-size: 15px; color: #333; margin-bottom: 14px; font-weight: 600; }
+    .modal-label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+    .modal-input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; margin-bottom: 14px; }
+    .modal-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: #555; margin-bottom: 16px; }
+    .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+    .btn-cancel { padding: 10px 14px; border: 1px solid #cbd5e1; background: #fff; color: #333; border-radius: 8px; font-size: 14px; cursor: pointer; }
+    .btn-confirm { padding: 10px 16px; border: none; background: #0b57d0; color: #fff; border-radius: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .modal-status { margin-top: 12px; font-size: 13px; color: #0b57d0; }
   </style>
 </head>
 <body>
@@ -21,30 +37,43 @@
     <h1>eMiMax</h1>
     <p>Мобильное приложение для мастеров по установке натяжных потолков: построение чертежей помещений, расчёт смет, учёт клиентов и экспорт данных.</p>
 
+    <div class="trial-note">
+      <strong>Пробный период — 7 дней бесплатно:</strong> новым пользователям предоставляется 7 дней полного доступа без привязки карты. После окончания пробного периода можно оплатить любой из тарифов ниже.
+    </div>
+
     <h2>Тарифы (доступ к версии MAX)</h2>
     <div class="tariffs">
       <div class="tariff">
-        <strong>MAX — 1 месяц</strong>
-        <div class="price">290 ₽</div>
-        <div class="small">Полный доступ ко всем функциям приложения на 30 дней.</div>
+        <div>
+          <strong>MAX — 1 месяц</strong>
+          <div class="price">290 ₽</div>
+          <div class="small">Полный доступ ко всем функциям приложения на 30 дней.</div>
+        </div>
+        <button type="button" class="pay-btn" onclick="openPayModal('MAX — 1 месяц', 290)">Оплатить 290 ₽</button>
       </div>
       <div class="tariff">
-        <strong>MAX — 3 месяца</strong>
-        <div class="price">690 ₽</div>
-        <div class="small">Полный доступ ко всем функциям приложения на 90 дней.</div>
+        <div>
+          <strong>MAX — 3 месяца</strong>
+          <div class="price">690 ₽</div>
+          <div class="small">Полный доступ ко всем функциям приложения на 90 дней.</div>
+        </div>
+        <button type="button" class="pay-btn" onclick="openPayModal('MAX — 3 месяца', 690)">Оплатить 690 ₽</button>
       </div>
       <div class="tariff">
-        <strong>MAX — 1 год</strong>
-        <div class="price">1 990 ₽</div>
-        <div class="small">Полный доступ ко всем функциям приложения на 365 дней.</div>
+        <div>
+          <strong>MAX — 1 год</strong>
+          <div class="price">1 990 ₽</div>
+          <div class="small">Полный доступ ко всем функциям приложения на 365 дней.</div>
+        </div>
+        <button type="button" class="pay-btn" onclick="openPayModal('MAX — 1 год', 1990)">Оплатить 1 990 ₽</button>
       </div>
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="offer">
     <h2>Публичная оферта и условия оплаты</h2>
     <p><strong>1. Предмет соглашения.</strong> Исполнитель предоставляет Пользователю временный доступ к расширенным функциям (версия MAX) приложения «eMiMax» в соответствии с выбранным тарифом.</p>
-    <p><strong>2. Порядок оплаты и активации.</strong> Оплата производится в рублях РФ через платёжный сервис ЮKassa (банковские карты, СБП). Доступ к функциям MAX активируется автоматически сразу после подтверждения оплаты (обычно в течение 1–2 минут). Электронный чек направляется на указанную при оплате электронную почту.</p>
+    <p><strong>2. Порядок оплаты и активации.</strong> Оплата производится в рублях РФ через платёжный сервис ЮKassa (банковские карты, СБП). Новым пользователям доступен бесплатный пробный период 7 дней. Платный доступ к функциям MAX активируется автоматически сразу после подтверждения оплаты (обычно в течение 1–2 минут). Электронный чек направляется на указанную при оплате электронную почту.</p>
     <p><strong>3. Условия возврата.</strong> Пользователь вправе запросить возврат денежных средств в течение 14 календарных дней с момента оплаты, если расширенный функционал не работает по техническим причинам на стороне Исполнителя. Для оформления возврата необходимо написать на почту поддержки с указанием даты оплаты и чека. Возврат осуществляется на ту же карту/счёт, с которой производилась оплата, в срок до 10 рабочих дней.</p>
   </div>
 
@@ -55,6 +84,60 @@
     <p><strong>Поддержка и вопросы по оплате:</strong> <a href="mailto:Prilojeniea-p-k@mail.ru">Prilojeniea-p-k@mail.ru</a></p>
     <p><a href="privacy.html">Политика конфиденциальности</a></p>
   </div>
+
+  <!-- Окно оформления подписки -->
+  <div id="payModal" class="modal-bg" onclick="closePayModal()">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <h3>Оформление подписки</h3>
+      <div id="modalPlanInfo" class="modal-plan"></div>
+
+      <label class="modal-label" for="buyerEmail">E-mail для электронного чека</label>
+      <input id="buyerEmail" class="modal-input" type="email" placeholder="example@mail.ru">
+
+      <label class="modal-check">
+        <input id="agreeOffer" type="checkbox" checked>
+        <span>Согласен с условиями <a href="#offer" onclick="closePayModal()">публичной оферты</a> и <a href="privacy.html" target="_blank">политики конфиденциальности</a>.</span>
+      </label>
+
+      <div class="modal-actions">
+        <button type="button" class="btn-cancel" onclick="closePayModal()">Отмена</button>
+        <button type="button" class="btn-confirm" onclick="submitPay()">Перейти к оплате в ЮKassa</button>
+      </div>
+      <div id="modalStatus" class="modal-status"></div>
+    </div>
+  </div>
+
+  <script>
+    let selectedTariff = { name: '', price: 0 };
+
+    function openPayModal(name, price) {
+      selectedTariff = { name, price };
+      document.getElementById('modalPlanInfo').textContent = 'Тариф: ' + name + ' — ' + price + ' ₽';
+      document.getElementById('modalStatus').textContent = '';
+      document.getElementById('payModal').style.display = 'flex';
+    }
+
+    function closePayModal() {
+      document.getElementById('payModal').style.display = 'none';
+    }
+
+    function submitPay() {
+      const email = document.getElementById('buyerEmail').value.trim();
+      const agreed = document.getElementById('agreeOffer').checked;
+      const status = document.getElementById('modalStatus');
+
+      if (!agreed) {
+        status.textContent = 'Подтвердите согласие с офертой и политикой конфиденциальности.';
+        return;
+      }
+      if (!email || !email.includes('@')) {
+        status.textContent = 'Укажите корректный e-mail для получения чека.';
+        return;
+      }
+
+      status.textContent = 'Заказ на «' + selectedTariff.name + '» (' + selectedTariff.price + ' ₽) сформирован. После активации шлюза ЮKassa выполняется переход на страницу оплаты.';
+    }
+  </script>
 
 </body>
 </html>
