@@ -12,7 +12,8 @@ let selectedExportTheme = 'dark';
 const PRICE_FIELDS = [
     'priceCanvas', 'priceProfile', 'priceInsert', 'priceLight', 'priceChandelier',
     'priceCornice', 'pricePipe', 'priceAngle', 'priceHatch', 'priceHatchAngle',
-    'priceLightLines', 'priceTrack', 'priceNiche', 'priceShadow'
+    'priceLightLines', 'priceTrack', 'priceNiche', 'priceShadow',
+    'masterTitle', 'masterPhone'
 ];
 
 function saveUserPrices() {
@@ -33,6 +34,24 @@ function loadUserPrices() {
             }
         });
     } catch (e) {}
+}
+
+function getMasterContactInfo() {
+    const name = (document.getElementById('masterTitle')?.value || '').trim();
+    const phone = (document.getElementById('masterPhone')?.value || '').trim();
+    if (!name && !phone) return '';
+    return [name, phone].filter(Boolean).join(' • ');
+}
+
+function buildSafeExportFileName(prefix, rawTitle, ext) {
+    const cleanTitle = String(rawTitle || 'Client')
+        .replace(/[^\wа-яА-ЯёЁ-]+/g, '_')
+        .replace(/^_+|_+$/g, '') || 'Client';
+    const d = new Date();
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    return `${prefix}_${cleanTitle}_${dd}-${mm}-${yyyy}.${ext}`;
 }
 
 function calculatePolygonAreaM2(pts, scale) {
@@ -365,10 +384,13 @@ function calculateActiveRoomDetails(globalTotal) {
     let clientPhone = document.getElementById('clientPhone')?.value || '';
     let clientDate = document.getElementById('clientDate')?.value || '';
     let diags = getCleanDiagonals();
+    let masterInfo = getMasterContactInfo();
 
     lastCalcData = {
+        rawClientName: clientName,
         clientName: `${clientName} (${currentRoomTitle})`,
         clientAddr, clientPhone, clientDate,
+        masterInfo,
         area: netArea.toFixed(2), grossArea: grossArea.toFixed(2),
         perimeter: roomPerimeterM.toFixed(2),
         roomAngles, countHatchAngles, useHatchAngles,
@@ -408,7 +430,8 @@ function calculateActiveRoomDetails(globalTotal) {
         (custom2 > 0 ? `🔹 ${name2}: ${custom2} ₽\n` : '') +
         `──────────────────\n` +
         `💰 ИТОГО К ОПЛАТЕ: ${Math.round(total).toLocaleString()} ₽` +
-        (rooms && rooms.length > 1 ? `\n🏢 ВСЕ КОМНАТЫ: ${Math.round(globalTotal).toLocaleString()} ₽` : '');
+        (rooms && rooms.length > 1 ? `\n🏢 ВСЕ КОМНАТЫ: ${Math.round(globalTotal).toLocaleString()} ₽` : '') +
+        (masterInfo ? `\n👷 Исполнитель: ${masterInfo}` : '');
 
     buildFactoryText();
 }
@@ -452,6 +475,7 @@ function normalizePhoneForMessenger(rawPhone) {
 function selectExportFormat(fmt) {
     selectedExportFormat = fmt;
     document.getElementById('fmtTabPng')?.classList.toggle('active', fmt === 'png');
+    document.getElementById('fmtTabPdf')?.classList.toggle('active', fmt === 'pdf');
     document.getElementById('fmtTabDoc')?.classList.toggle('active', fmt === 'doc');
 }
 
@@ -491,6 +515,11 @@ function triggerCombinedShare(target) {
     if (selectedExportFormat === 'png') {
         if (isClient) exportClientImage();
         else exportFactoryImage();
+        return;
+    }
+    if (selectedExportFormat === 'pdf') {
+        if (isClient) exportClientPdf();
+        else exportFactoryPdf();
         return;
     }
     if (selectedExportFormat === 'doc') {
@@ -942,25 +971,24 @@ function renderCleanSketchForExport(targetCtx, destX, destY, isWhite) {
     targetCtx.restore();
 }
 
-function exportClientImage() {
-    if (!lastCalcData || points.length < 3) {
-        showToast('Сначала нажмите «РАССЧИТАТЬ СМЕТУ»!', 'error');
-        return;
-    }
-
+function buildClientExportCanvas(pixelScale = 1) {
     const tempCanvas = document.createElement('canvas');
     const pad = 20;
     const headerH = 80;
     const rowH = 32;
-    const footerH = lastBreakdownItems.length * rowH + 65;
+    const masterInfo = lastCalcData.masterInfo || getMasterContactInfo();
+    const footerH = lastBreakdownItems.length * rowH + (masterInfo ? 92 : 65);
 
-    tempCanvas.width = Math.max(canvas.width, 540);
-    tempCanvas.height = headerH + canvas.height + footerH;
+    const baseW = Math.max(canvas.width, 540);
+    const baseH = headerH + canvas.height + footerH;
+    tempCanvas.width = baseW * pixelScale;
+    tempCanvas.height = baseH * pixelScale;
     const tCtx = tempCanvas.getContext('2d');
+    if (pixelScale !== 1) tCtx.scale(pixelScale, pixelScale);
 
     const isWhite = (selectedExportTheme === 'light');
     tCtx.fillStyle = isWhite ? '#ffffff' : '#0f172a';
-    tCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+    tCtx.fillRect(0, 0, baseW, baseH);
 
     tCtx.fillStyle = isWhite ? '#0f172a' : '#ffffff';
     tCtx.font = 'bold 16px Inter, Roboto, sans-serif';
@@ -974,7 +1002,7 @@ function exportClientImage() {
     tCtx.font = 'bold 13px Inter, Roboto, sans-serif';
     tCtx.fillText(`S = ${lastCalcData.area} м²  |  P = ${lastCalcData.perimeter} м.п.  |  Углов комнаты: ${lastCalcData.roomAngles}`, pad, 70);
 
-    let offsetX = (tempCanvas.width - canvas.width) / 2;
+    let offsetX = (baseW - canvas.width) / 2;
     renderCleanSketchForExport(tCtx, offsetX, headerH, isWhite);
 
     let startY = headerH + canvas.height + 20;
@@ -991,12 +1019,12 @@ function exportClientImage() {
         tCtx.fillStyle = isWhite ? '#0f172a' : '#ffffff';
         tCtx.font = '600 13px Inter, Roboto, sans-serif';
         let valW = tCtx.measureText(item.val).width;
-        tCtx.fillText(item.val, tempCanvas.width - pad - valW, y + 6);
+        tCtx.fillText(item.val, baseW - pad - valW, y + 6);
     });
 
     let totalY = startY + lastBreakdownItems.length * rowH + 14;
     tCtx.fillStyle = isWhite ? '#f1f5f9' : '#1e293b';
-    tCtx.fillRect(pad, totalY - 20, tempCanvas.width - pad * 2, 36);
+    tCtx.fillRect(pad, totalY - 20, baseW - pad * 2, 36);
 
     tCtx.fillStyle = isWhite ? '#0f172a' : '#ffffff';
     tCtx.font = '600 14px Inter, Roboto, sans-serif';
@@ -1005,18 +1033,18 @@ function exportClientImage() {
     tCtx.fillStyle = isWhite ? '#0f172a' : '#ffffff';
     tCtx.font = '700 16px Inter, Roboto, sans-serif';
     let totW = tCtx.measureText(lastCalcData.totalText).width;
-    tCtx.fillText(lastCalcData.totalText, tempCanvas.width - pad - totW - 10, totalY + 3);
+    tCtx.fillText(lastCalcData.totalText, baseW - pad - totW - 10, totalY + 3);
 
-    let fileName = `Smeta_${lastCalcData.clientName.replace(/[^\wа-яА-ЯёЁ]/gi, '_')}.png`;
-    shareOrDownloadCanvas(tempCanvas, fileName, `Смета — ${lastCalcData.clientName}`);
-}
-
-function exportFactoryImage() {
-    if (!lastCalcData || points.length < 3) {
-        showToast('Сначала нажмите «РАССЧИТАТЬ СМЕТУ»!', 'error');
-        return;
+    if (masterInfo) {
+        tCtx.fillStyle = isWhite ? '#475569' : '#94a3b8';
+        tCtx.font = '500 12px Inter, Roboto, sans-serif';
+        tCtx.fillText(`👷 Исполнитель: ${masterInfo}`, pad, totalY + 36);
     }
 
+    return tempCanvas;
+}
+
+function buildFactoryExportCanvas(pixelScale = 1) {
     const tempCanvas = document.createElement('canvas');
     const pad = 20;
     const headerH = 92;
@@ -1035,13 +1063,16 @@ function exportFactoryImage() {
 
     const footerH = (wallsRows + diagsRows) * 22 + innerExtraH + 60;
 
-    tempCanvas.width = Math.max(canvas.width, 540);
-    tempCanvas.height = headerH + canvas.height + footerH;
+    const baseW = Math.max(canvas.width, 540);
+    const baseH = headerH + canvas.height + footerH;
+    tempCanvas.width = baseW * pixelScale;
+    tempCanvas.height = baseH * pixelScale;
     const tCtx = tempCanvas.getContext('2d');
+    if (pixelScale !== 1) tCtx.scale(pixelScale, pixelScale);
 
     const isWhite = (selectedExportTheme === 'light');
     tCtx.fillStyle = isWhite ? '#ffffff' : '#0f172a';
-    tCtx.fillRect(0, 0, tempCanvas.width, tempCanvas.height);
+    tCtx.fillRect(0, 0, baseW, baseH);
 
     tCtx.fillStyle = isWhite ? '#0f172a' : '#ffffff';
     tCtx.font = 'bold 16px Inter, Roboto, sans-serif';
@@ -1058,7 +1089,7 @@ function exportFactoryImage() {
     let inInfo = inCount > 0 ? `  |  Вырезов: ${inCount} шт (углов коробов: ${lastCalcData.countHatchAngles})` : '';
     tCtx.fillText(`S = ${lastCalcData.area} м²  |  P = ${lastCalcData.perimeter} м.п.  |  Углов комнаты: ${lastCalcData.roomAngles}${inInfo}`, pad, 86);
 
-    let offsetX = (tempCanvas.width - canvas.width) / 2;
+    let offsetX = (baseW - canvas.width) / 2;
     renderCleanSketchForExport(tCtx, offsetX, headerH, isWhite);
 
     let y = headerH + canvas.height + 22;
@@ -1128,8 +1159,174 @@ function exportFactoryImage() {
         });
     }
 
-    let fileName = `Raskroy_Ceh_${lastCalcData.clientName.replace(/[^\wа-яА-ЯёЁ]/gi, '_')}.png`;
+    return tempCanvas;
+}
+
+function canvasToPdfBlob(cnv) {
+    const jpegDataUrl = cnv.toDataURL('image/jpeg', 0.92);
+    const base64 = jpegDataUrl.split(',')[1];
+    const binStr = atob(base64);
+    const imgBytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) {
+        imgBytes[i] = binStr.charCodeAt(i);
+    }
+
+    const imgW = cnv.width;
+    const imgH = cnv.height;
+    const pdfW = 595;
+    const pdfH = Math.max(100, Math.round(pdfW * (imgH / imgW)));
+
+    const enc = new TextEncoder();
+    const chunks = [];
+    const offsets = [0];
+    let byteLen = 0;
+
+    const pushBytes = (u8) => {
+        chunks.push(u8);
+        byteLen += u8.length;
+    };
+    const pushStr = (str) => pushBytes(enc.encode(str));
+
+    pushBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x34, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A]));
+
+    offsets.push(byteLen);
+    pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+    offsets.push(byteLen);
+    pushStr('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+
+    offsets.push(byteLen);
+    pushStr(`3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfW} ${pdfH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`);
+
+    offsets.push(byteLen);
+    pushStr(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`);
+    pushBytes(imgBytes);
+    pushStr('\nendstream\nendobj\n');
+
+    const contentStream = `q\n${pdfW} 0 0 ${pdfH} 0 0 cm\n/Im0 Do\nQ\n`;
+    offsets.push(byteLen);
+    pushStr(`5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`);
+
+    const xrefOffset = byteLen;
+    let xref = 'xref\n0 6\n0000000000 65535 f \n';
+    for (let i = 1; i <= 5; i++) {
+        xref += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+    }
+    pushStr(xref);
+    pushStr(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+
+    return new Blob(chunks, { type: 'application/pdf' });
+}
+
+function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            const res = reader.result || '';
+            resolve(String(res).split(',')[1] || '');
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+    });
+}
+
+async function shareFileUniversal(blob, fileName, mimeType, shareTitle, shareText) {
+    // 1. Нативный режим (когда упакуем в полноценный APK через Capacitor)
+    if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) {
+        try {
+            const { Filesystem, Share } = window.Capacitor.Plugins || {};
+            if (Filesystem && Share) {
+                const base64Data = await blobToBase64(blob);
+                const saved = await Filesystem.writeFile({
+                    path: fileName,
+                    data: base64Data,
+                    directory: 'CACHE'
+                });
+                await Share.share({
+                    title: shareTitle || fileName,
+                    text: shareText || shareTitle || '',
+                    url: saved.uri,
+                    dialogTitle: shareTitle || 'Отправить файл'
+                });
+                return;
+            }
+        } catch (err) {
+            if (err && (err.name === 'AbortError' || String(err.message || err).toLowerCase().includes('cancel'))) {
+                return;
+            }
+            console.warn('Capacitor share fallback:', err);
+        }
+    }
+
+    // 2. Браузер / PWA на смартфоне (системное меню "Поделиться")
+    if (navigator.share) {
+        try {
+            const cleanMime = (mimeType || blob.type || 'application/octet-stream').split(';')[0].trim();
+            const file = new File([blob], fileName, { type: cleanMime });
+            const canShareFiles = navigator.canShare ? navigator.canShare({ files: [file] }) : true;
+            if (canShareFiles) {
+                await navigator.share({
+                    files: [file],
+                    title: shareTitle || fileName,
+                    text: shareText || shareTitle || ''
+                });
+                return;
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') {
+                return;
+            }
+            console.warn('Web Share fallback:', err);
+        }
+    }
+
+    // 3. Запасной вариант для ПК или если браузер запретил отправку расширения (напр. .doc)
+    downloadBlobFile(blob, fileName);
+    if (fileName.endsWith('.doc')) {
+        showToast('Word скачан. Для мгновенной отправки из браузера выберите PDF!', 'info');
+    }
+}
+
+function exportClientImage() {
+    if (!lastCalcData || points.length < 3) {
+        showToast('Сначала нажмите «РАССЧИТАТЬ СМЕТУ»!', 'error');
+        return;
+    }
+    const tempCanvas = buildClientExportCanvas(1);
+    let fileName = buildSafeExportFileName('Smeta', lastCalcData.clientName, 'png');
+    shareOrDownloadCanvas(tempCanvas, fileName, `Смета — ${lastCalcData.clientName}`);
+}
+
+function exportFactoryImage() {
+    if (!lastCalcData || points.length < 3) {
+        showToast('Сначала нажмите «РАССЧИТАТЬ СМЕТУ»!', 'error');
+        return;
+    }
+    const tempCanvas = buildFactoryExportCanvas(1);
+    let fileName = buildSafeExportFileName('Raskroy_Ceh', lastCalcData.clientName, 'png');
     shareOrDownloadCanvas(tempCanvas, fileName, `Раскрой в цех — ${lastCalcData.clientName}`);
+}
+
+function exportClientPdf() {
+    if (!lastCalcData || points.length < 3) {
+        showToast('Сначала нажмите «РАССЧИТАТЬ СМЕТУ»!', 'error');
+        return;
+    }
+    const tempCanvas = buildClientExportCanvas(2);
+    const pdfBlob = canvasToPdfBlob(tempCanvas);
+    let fileName = buildSafeExportFileName('Smeta', lastCalcData.clientName, 'pdf');
+    shareFileUniversal(pdfBlob, fileName, 'application/pdf', `Смета — ${lastCalcData.clientName}`, `Смета — ${lastCalcData.clientName}`);
+}
+
+function exportFactoryPdf() {
+    if (!lastCalcData || points.length < 3) {
+        showToast('Сначала нажмите «РАССЧИТАТЬ СМЕТУ»!', 'error');
+        return;
+    }
+    const tempCanvas = buildFactoryExportCanvas(2);
+    const pdfBlob = canvasToPdfBlob(tempCanvas);
+    let fileName = buildSafeExportFileName('Raskroy_Ceh', lastCalcData.clientName, 'pdf');
+    shareFileUniversal(pdfBlob, fileName, 'application/pdf', `Раскрой в цех — ${lastCalcData.clientName}`, `Раскрой в цех — ${lastCalcData.clientName}`);
 }
 
 function shareOrDownloadCanvas(cnv, fileName, shareTitle) {
@@ -1138,22 +1335,7 @@ function shareOrDownloadCanvas(cnv, fileName, shareTitle) {
             showToast('Ошибка создания изображения', 'error');
             return;
         }
-
-        const file = new File([blob], fileName, { type: 'image/png' });
-
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            navigator.share({
-                files: [file],
-                title: shareTitle,
-                text: shareTitle
-            }).catch((err) => {
-                if (err.name !== 'AbortError') {
-                    downloadBlobFile(blob, fileName);
-                }
-            });
-        } else {
-            downloadBlobFile(blob, fileName);
-        }
+        shareFileUniversal(blob, fileName, 'image/png', shareTitle, shareTitle);
     }, 'image/png');
 }
 
@@ -1196,6 +1378,7 @@ function exportWordDoc(target = 'client') {
         ? `СМЕТА НА МОНТАЖ НАТЯЖНОГО ПОТОЛКА`
         : `ТЕХНИЧЕСКОЕ ЗАДАНИЕ В ЦЕХ (РАСКРОЙ БЕЗ УСАДКИ)`;
 
+    let masterInfo = lastCalcData.masterInfo || getMasterContactInfo();
     let tableHtml = '';
     if (isClient) {
         tableHtml = `
@@ -1237,7 +1420,7 @@ function exportWordDoc(target = 'client') {
             <h2 style="color: #1e293b;">${docTitle}</h2>
             <p><b>Клиент / Объект:</b> ${lastCalcData.clientName}<br>
             <b>Адрес:</b> ${lastCalcData.clientAddr}<br>
-            <b>Дата замера:</b> ${new Date().toLocaleDateString()}</p>
+            <b>Дата замера:</b> ${new Date().toLocaleDateString()}${isClient && masterInfo ? `<br><b>Исполнитель:</b> ${masterInfo}` : ''}</p>
             <p><b>Площадь:</b> ${lastCalcData.area} м² &nbsp;|&nbsp; <b>Периметр:</b> ${lastCalcData.perimeter} м.п. &nbsp;|&nbsp; <b>Углов комнаты:</b> ${lastCalcData.roomAngles} шт. ${lastCalcData.countHatchAngles > 0 ? `| <b>Углов коробов:</b> ${lastCalcData.countHatchAngles} шт.` : ''}</p>
             <hr>
             <h3>Чертёж помещения:</h3>
@@ -1249,21 +1432,10 @@ function exportWordDoc(target = 'client') {
 
     let blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword' });
     let fileName = isClient
-        ? `Smeta_${lastCalcData.clientName.replace(/[^\wа-яА-ЯёЁ]/gi, '_')}.doc`
-        : `Ceh_Raskroy_${lastCalcData.clientName.replace(/[^\wа-яА-ЯёЁ]/gi, '_')}.doc`;
+        ? buildSafeExportFileName('Smeta', lastCalcData.clientName, 'doc')
+        : buildSafeExportFileName('Ceh_Raskroy', lastCalcData.clientName, 'doc');
 
-    if (navigator.canShare) {
-        let file = new File([blob], fileName, { type: 'application/msword' });
-        if (navigator.canShare({ files: [file] })) {
-            navigator.share({
-                files: [file],
-                title: docTitle
-            }).catch(() => downloadBlobFile(blob, fileName));
-            return;
-        }
-    }
-
-    downloadBlobFile(blob, fileName);
+    shareFileUniversal(blob, fileName, 'application/msword', docTitle, docTitle);
 }
 
 // ==========================================================================
@@ -1384,6 +1556,7 @@ function buildGlobalSummary() {
 
     let clientName = document.getElementById('clientName')?.value || 'Заказчик';
     let clientAddr = document.getElementById('clientAddress')?.value || 'Не указан';
+    let masterInfo = getMasterContactInfo();
 
     globalSummaryText = 
         `🏢 ОБЩАЯ СВОДКА ПО ОБЪЕКТУ\n` +
@@ -1409,7 +1582,8 @@ function buildGlobalSummary() {
         `🚪 ПОМЕЩЕНИЯ (${roomsDetails.length} шт):\n` +
         roomsDetails.join('\n') + `\n` +
         `──────────────────\n` +
-        `💰 ОБЩАЯ СУММА К ОПЛАТЕ: ${Math.round(totalObjCost).toLocaleString()} ₽`;
+        `💰 ОБЩАЯ СУММА К ОПЛАТЕ: ${Math.round(totalObjCost).toLocaleString()} ₽` +
+        (masterInfo ? `\n👷 Исполнитель: ${masterInfo}` : '');
 
     showToast('Сводка успешно обновлена', 'success');
 }
@@ -1551,10 +1725,8 @@ function exportTo1C() {
         addRow('Скрытая ниша ПК-5', 'пог.м', parseFloat(r.countNiche) || 0);
         addRow('Теневой / парящий профиль', 'пог.м', parseFloat(r.countShadow) || 0);
 
-        // Технические размеры стен
         techRows.push(`${csvEsc(roomName)};Стены (см);${csvEsc(wallParts.join(', '))}`);
 
-        // Диагонали
         let diagParts = [];
         (r.customDiagonals || []).forEach(cd => {
             const pA = r.points[cd.fromIdx], pB = r.points[cd.toIdx];
@@ -1567,7 +1739,6 @@ function exportTo1C() {
             techRows.push(`${csvEsc(roomName)};Диагонали (см);${csvEsc(diagParts.join(', '))}`);
         }
 
-        // Внутренние короба, вырезы и их привязки к стенам и углам
         (r.innerElements || []).forEach((el, elIdx) => {
             const m = getInnerElementMetrics(el, scale);
             let baseName = el.title || `Короб ${elIdx + 1}`;
@@ -1616,7 +1787,6 @@ function exportTo1C() {
 
     const clientDate = document.getElementById('clientDate')?.value || new Date().toLocaleDateString('ru-RU');
     const firstRoomTitle = validRooms[0]?.title || 'Komnata';
-    const safeRoomName = firstRoomTitle.replace(/[^\wа-яА-ЯёЁ]/gi, '_') || 'Komnata';
 
     const csvLines = [
         `СПЕЦИФИКАЦИЯ И РАСКРОЙ ДЛЯ 1С (eMiMax потолки)`,
@@ -1632,22 +1802,14 @@ function exportTo1C() {
     ];
 
     const csvContent = '\uFEFF' + csvLines.join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const fileName = `Zakaz_1C_${safeRoomName}.csv`;
+    const blob = new Blob([csvContent], { type: 'text/csv' });
+    const fileName = buildSafeExportFileName('Zakaz_1C', firstRoomTitle, 'csv');
 
-    if (navigator.canShare) {
-        const file = new File([blob], fileName, { type: 'text/csv;charset=utf-8;' });
-        if (navigator.canShare({ files: [file] })) {
-            navigator.share({
-                files: [file],
-                title: `Заказ 1С — ${firstRoomTitle}`,
-                text: `Техническая спецификация и раскрой для 1С (${firstRoomTitle})`
-            }).catch((err) => {
-                if (err.name !== 'AbortError') downloadBlobFile(blob, fileName);
-            });
-            return;
-        }
-    }
-
-    downloadBlobFile(blob, fileName);
+    shareFileUniversal(
+        blob,
+        fileName,
+        'text/csv',
+        `Заказ 1С — ${firstRoomTitle}`,
+        `Техническая спецификация и раскрой для 1С (${firstRoomTitle})`
+    );
 }
