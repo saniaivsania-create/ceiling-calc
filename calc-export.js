@@ -1636,7 +1636,7 @@ function shareGlobalSummaryWhatsApp() {
 }
 
 // ==========================================================================
-// ВЫГРУЗКА ДЛЯ 1С / ЦЕХА (CSV UTF-8 BOM, БЕЗ ДАННЫХ КЛИЕНТА И ЦЕН)
+// ВЫГРУЗКА ДЛЯ 1С / ЦЕХА (CSV UTF-8 BOM, ТОЛЬКО РАЗМЕРЫ ПО КОМНАТАМ ПОДРЯД)
 // ==========================================================================
 function exportTo1C() {
     if (typeof requireActiveSubscription === 'function' && !requireActiveSubscription('выгрузки для 1С')) return;
@@ -1660,32 +1660,39 @@ function exportTo1C() {
     };
     const fmtNum = (n, dec = 2) => Number(n || 0).toFixed(dec).replace('.', ',');
 
-    let specRows = [];
-    let techRows = [];
+    const clientDate = document.getElementById('clientDate')?.value || new Date().toLocaleDateString('ru-RU');
+    const firstRoomTitle = validRooms[0]?.title || 'Komnata';
 
-    validRooms.forEach((r) => {
-        const roomName = r.title || 'Комната';
+    const csvLines = [
+        `РАСКРОЙ ПОТОЛКОВ ДЛЯ 1С И ЦЕХА — БЕЗ УСАДКИ (eMiMax)`,
+        `Дата замера;${csvEsc(clientDate)}`,
+        `Помещений в заказе;${validRooms.length}`
+    ];
+
+    validRooms.forEach((r, roomIdx) => {
+        const roomName = r.title || `Комната ${roomIdx + 1}`;
         const scale = r.scale || 2.5;
         const grossArea = calculatePolygonAreaM2(r.points, scale);
 
         let perimM = 0;
-        let wallParts = [];
+        const wallRows = [];
         for (let i = 0; i < r.points.length; i++) {
             const p1 = r.points[i];
             const p2 = r.points[(i + 1) % r.points.length];
+            const lbl1 = p1.label || (i + 1);
+            const lbl2 = p2.label || (((i + 1) % r.points.length) + 1);
             let valCm = r.walls && r.walls[i] ? parseInt(r.walls[i], 10) : 0;
             if (!valCm || isNaN(valCm)) {
                 valCm = Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y) * scale);
             }
             perimM += valCm / 100;
-            wallParts.push(`${p1.label || i + 1}-${p2.label || (i + 1) % r.points.length + 1}: ${valCm} см`);
+            wallRows.push(`Стена ${csvEsc(lbl1 + '-' + lbl2)};${valCm};см`);
         }
 
-        let innerArea = 0, innerPerim = 0, innerCorners = 0;
+        let innerArea = 0, innerCorners = 0;
         (r.innerElements || []).forEach(el => {
             const m = getInnerElementMetrics(el, scale);
             innerArea += m.areaM2;
-            innerPerim += m.perimM;
             innerCorners += m.cornersCount;
         });
 
@@ -1694,51 +1701,29 @@ function exportTo1C() {
             netArea = Math.max(0.1, grossArea - innerArea);
         }
 
-        const extraAngles = r.points.length > 4 ? r.points.length - 4 : 0;
-        const cInsert = r.useInsert ? (Math.round(perimM * 10) / 10) : (parseFloat(r.countInsert) || 0);
-
-        const addRow = (name, unit, qty) => {
-            if (!qty || qty <= 0) return;
-            specRows.push([
-                csvEsc(roomName),
-                csvEsc(name),
-                csvEsc(unit),
-                fmtNum(qty, unit === 'шт' ? 0 : 2)
-            ].join(';'));
-        };
-
-        addRow('Полотно ПВХ', 'м2', netArea);
-        addRow('Багет / профиль стеновой', 'пог.м', perimM);
-        addRow('Вставка по периметру', 'пог.м', cInsert);
-        addRow('Профиль / брус внутренних коробов', 'пог.м', innerPerim);
-        addRow('Углы комнаты (всего)', 'шт', r.points.length);
-        addRow('Доп. углы комнаты (>4)', 'шт', extraAngles);
+        csvLines.push(``);
+        csvLines.push(`КОМНАТА ${roomIdx + 1};${csvEsc(roomName)}`);
+        csvLines.push(`Параметр;Значение;Ед. изм. / Детали`);
+        csvLines.push(`Площадь полотна;${fmtNum(netArea, 2)};м2`);
+        csvLines.push(`Периметр;${fmtNum(perimM, 2)};м.п.`);
+        csvLines.push(`Углы комнаты;${r.points.length};шт`);
         if (innerCorners > 0) {
-            addRow('Углы коробов и люков', 'шт', innerCorners);
+            csvLines.push(`Углы коробов и люков;${innerCorners};шт`);
         }
-        addRow('Светильники', 'шт', parseFloat(r.countLights) || 0);
-        addRow('Люстра', 'шт', parseFloat(r.countChandeliers) || 0);
-        addRow('Карниз', 'пог.м', parseFloat(r.countCornice) || 0);
-        addRow('Обход труб', 'шт', parseFloat(r.countPipes) || 0);
-        addRow('Световые линии', 'пог.м', parseFloat(r.countLightLines) || 0);
-        addRow('Трековая система', 'пог.м', parseFloat(r.countTrack) || 0);
-        addRow('Скрытая ниша ПК-5', 'пог.м', parseFloat(r.countNiche) || 0);
-        addRow('Теневой / парящий профиль', 'пог.м', parseFloat(r.countShadow) || 0);
 
-        techRows.push(`${csvEsc(roomName)};Стены (см);${csvEsc(wallParts.join(', '))}`);
+        // Все стены комнаты по порядку
+        csvLines.push(...wallRows);
 
-        let diagParts = [];
+        // Все диагонали комнаты (если заданы)
         (r.customDiagonals || []).forEach(cd => {
             const pA = r.points[cd.fromIdx], pB = r.points[cd.toIdx];
             if (pA && pB) {
                 const lenCm = cd.lenCm ? Math.round(cd.lenCm) : Math.round(Math.hypot(pB.x - pA.x, pB.y - pA.y) * scale);
-                diagParts.push(`${pA.label}-${pB.label}: ${lenCm} см`);
+                csvLines.push(`Диагональ ${csvEsc(pA.label + '-' + pB.label)};${lenCm};см`);
             }
         });
-        if (diagParts.length > 0) {
-            techRows.push(`${csvEsc(roomName)};Диагонали (см);${csvEsc(diagParts.join(', '))}`);
-        }
 
+        // Внутренние короба / вырезы и их привязки
         (r.innerElements || []).forEach((el, elIdx) => {
             const m = getInnerElementMetrics(el, scale);
             let baseName = el.title || `Короб ${elIdx + 1}`;
@@ -1781,25 +1766,9 @@ function exportTo1C() {
             }
 
             const bindsText = binds.length > 0 ? binds.join(', ') : 'по центру';
-            techRows.push(`${csvEsc(roomName)};${csvEsc('Короб/вырез ' + (elIdx + 1))};${csvEsc(desc + ' | Периметр: ' + m.perimM.toFixed(2) + ' м.п. | Привязки: ' + bindsText)}`);
+            csvLines.push(`${csvEsc('Короб/вырез ' + (elIdx + 1))};${csvEsc(desc)};${csvEsc('Периметр: ' + m.perimM.toFixed(2) + ' м.п. | Привязки: ' + bindsText)}`);
         });
     });
-
-    const clientDate = document.getElementById('clientDate')?.value || new Date().toLocaleDateString('ru-RU');
-    const firstRoomTitle = validRooms[0]?.title || 'Komnata';
-
-    const csvLines = [
-        `СПЕЦИФИКАЦИЯ И РАСКРОЙ ДЛЯ 1С (eMiMax потолки)`,
-        `Дата замера;${csvEsc(clientDate)}`,
-        `Помещений в заказе;${validRooms.length}`,
-        ``,
-        `Помещение;Наименование;Ед. изм.;Количество`,
-        ...specRows,
-        ``,
-        `ТЕХНИЧЕСКИЕ РАЗМЕРЫ ДЛЯ ЦЕХА (БЕЗ УСАДКИ)`,
-        `Помещение;Параметр;Размеры и привязки`,
-        ...techRows
-    ];
 
     const csvContent = '\uFEFF' + csvLines.join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv' });
@@ -1809,7 +1778,7 @@ function exportTo1C() {
         blob,
         fileName,
         'text/csv',
-        `Заказ 1С — ${firstRoomTitle}`,
-        `Техническая спецификация и раскрой для 1С (${firstRoomTitle})`
+        `Раскрой 1С — ${firstRoomTitle}`,
+        `Размеры комнат для раскроя (${validRooms.length} пом.)`
     );
 }
