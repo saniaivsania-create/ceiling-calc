@@ -385,6 +385,24 @@
                     <input type="number" id="customPrice2" class="input-field" placeholder="Сумма ₽" value="0" oninput="syncCurrentRoomState()">
                 </div>
             </div>
+
+            <!-- КОНТАКТЫ МАСТЕРА ДЛЯ СМЕТЫ (НЕОБЯЗАТЕЛЬНО) -->
+            <div class="section-card">
+                <div class="section-title">
+                    <span>👷 Контакты мастера (в шапку сметы)</span>
+                    <span style="font-size: 10px; color: var(--success); text-transform: none;">💾 Сохраняется</span>
+                </div>
+                <div class="grid-inputs">
+                    <div class="input-card-box">
+                        <label>Имя / Бригада</label>
+                        <input type="text" id="masterTitle" class="input-field price-persist" placeholder="Напр: Мастер Иван" oninput="saveUserPrices()">
+                    </div>
+                    <div class="input-card-box">
+                        <label>Телефон для сметы</label>
+                        <input type="tel" id="masterPhone" class="input-field price-persist" placeholder="+7 (...) ..." oninput="saveUserPrices()">
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- ВКЛАДКА 3: СМЕТА И ВЫГРУЗКА -->
@@ -572,9 +590,10 @@
 
             <div style="display: flex; flex-direction: column; gap: 6px;">
                 <span style="font-size: 11px; font-weight: 600; color: var(--text-muted);">ФОРМАТ ФАЙЛА:</span>
-                <div class="format-tabs">
-                    <button class="format-tab-btn active" id="fmtTabPng" onclick="selectExportFormat('png')">🖼️ Картинка (PNG)</button>
-                    <button class="format-tab-btn" id="fmtTabDoc" onclick="selectExportFormat('doc')">📄 Документ Word (.doc)</button>
+                <div class="format-tabs" style="grid-template-columns: repeat(3, 1fr);">
+                    <button class="format-tab-btn active" id="fmtTabPng" onclick="selectExportFormat('png')">🖼️ PNG</button>
+                    <button class="format-tab-btn" id="fmtTabPdf" onclick="selectExportFormat('pdf')">📕 PDF</button>
+                    <button class="format-tab-btn" id="fmtTabDoc" onclick="selectExportFormat('doc')">📄 Word</button>
                 </div>
             </div>
 
