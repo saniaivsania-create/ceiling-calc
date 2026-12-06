@@ -774,7 +774,7 @@ function ensureSupportModalExists() {
     modal = document.createElement('div');
     modal.id = 'supportModal';
     modal.className = 'modal-overlay';
-    modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:9999; align-items:center; justify-content:center; padding:16px;';
+    modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:99999; align-items:center; justify-content:center; padding:16px;';
     modal.innerHTML = `
         <div class="modal-content" style="width:100%; max-width:420px; background:var(--bg-card, #1e293b); color:var(--text-main, #f8fafc); border:1px solid var(--border, #334155); border-radius:14px; padding:18px; box-sizing:border-box;">
             <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
