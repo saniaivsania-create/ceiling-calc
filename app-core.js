@@ -778,7 +778,7 @@ function ensureSupportModalExists() {
     modal.innerHTML = `
         <div class="modal-content" style="width:100%; max-width:420px; background:var(--bg-card, #1e293b); color:var(--text-main, #f8fafc); border:1px solid var(--border, #334155); border-radius:14px; padding:18px; box-sizing:border-box;">
             <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
-                <h3 style="margin:0; font-size:17px;">💬 Поддержка eMiMax</h3>
+                <h3 style="margin:0; font-size:17px; color:#f8fafc;">💬 Поддержка eMiMax</h3>
                 <button type="button" class="btn" onclick="closeSupportModal()" style="padding:4px 10px;">✕</button>
             </div>
             <div style="font-size:12px; color:var(--text-muted, #94a3b8); margin-bottom:10px;">
