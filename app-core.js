@@ -3,9 +3,7 @@
 // ==========================================================================
 
 // --- НАСТРОЙКИ СЕРВЕРА ПОДПИСОК ---
-// Когда поднимем VPS, впишем сюда адрес, например: "https://api.emimax.ru"
-// Пока строка пустая — работает локальный 7-дневный триал для тестов.
-const API_BASE_URL = "";
+const API_BASE_URL = "https://emimax.ru";
 const TRIAL_DAYS = 7;
 const SUPPORT_EMAIL = "Prilojeniea-p-k@mail.ru";
 
@@ -261,13 +259,156 @@ function stepValue(inputId, delta, minVal, maxVal) {
 const SECRET_SALT = "EMIMAX_2026_MAX_SUB";
 const CLOCK_ROLLBACK_TOLERANCE_MS = 5 * 60 * 1000; // 5 минут
 
-let deviceId = localStorage.getItem('_pz_dev_id');
-if (!deviceId) {
-    deviceId = 'EMX-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-    localStorage.setItem('_pz_dev_id', deviceId);
+function setCookie(name, val) {
+    document.cookie = `${name}=${encodeURIComponent(String(val))}; max-age=315360000; path=/; SameSite=Lax`;
 }
+
+function getCookie(name) {
+    let matches = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
+    return matches ? decodeURIComponent(matches[1]) : null;
+}
+
+function sanitizeDeviceId(rawId) {
+    const cleaned = String(rawId || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    return /^[A-Za-z0-9_-]{4,64}$/.test(cleaned) ? cleaned : '';
+}
+
+function getStoredDeviceIdSync() {
+    return sanitizeDeviceId(localStorage.getItem('_pz_dev_id')) || sanitizeDeviceId(getCookie('_pz_dev_id'));
+}
+
+function saveDeviceIdToIndexedDB(id) {
+    if (!window.indexedDB || !id) return;
+    try {
+        let req = indexedDB.open("ProZamerSecurityDB", 1);
+        req.onupgradeneeded = (e) => {
+            let db = e.target.result;
+            if (!db.objectStoreNames.contains("sec")) db.createObjectStore("sec");
+        };
+        req.onsuccess = (e) => {
+            try {
+                let db = e.target.result;
+                let tx = db.transaction("sec", "readwrite");
+                tx.objectStore("sec").put(id, "device_id");
+            } catch (err) {}
+        };
+    } catch (err) {}
+}
+
+function getDeviceIdFromIndexedDB() {
+    return new Promise((resolve) => {
+        if (!window.indexedDB) {
+            resolve('');
+            return;
+        }
+        let settled = false;
+        const done = (val) => {
+            if (!settled) {
+                settled = true;
+                resolve(sanitizeDeviceId(val));
+            }
+        };
+        const timer = setTimeout(() => done(''), 1200);
+        try {
+            let req = indexedDB.open("ProZamerSecurityDB", 1);
+            req.onupgradeneeded = (e) => {
+                let db = e.target.result;
+                if (!db.objectStoreNames.contains("sec")) db.createObjectStore("sec");
+            };
+            req.onsuccess = (e) => {
+                try {
+                    let db = e.target.result;
+                    let tx = db.transaction("sec", "readonly");
+                    let store = tx.objectStore("sec");
+                    let getReq = store.get("device_id");
+                    getReq.onsuccess = () => {
+                        if (getReq.result) {
+                            clearTimeout(timer);
+                            done(getReq.result);
+                            return;
+                        }
+                        let stateReq = store.get("state");
+                        stateReq.onsuccess = () => {
+                            clearTimeout(timer);
+                            done(stateReq.result?.deviceId || '');
+                        };
+                        stateReq.onerror = () => {
+                            clearTimeout(timer);
+                            done('');
+                        };
+                    };
+                    getReq.onerror = () => {
+                        clearTimeout(timer);
+                        done('');
+                    };
+                } catch (err) {
+                    clearTimeout(timer);
+                    done('');
+                }
+            };
+            req.onerror = () => {
+                clearTimeout(timer);
+                done('');
+            };
+        } catch (err) {
+            clearTimeout(timer);
+            done('');
+        }
+    });
+}
+
+function persistDeviceId(id) {
+    const valid = sanitizeDeviceId(id);
+    if (!valid) return;
+    deviceId = valid;
+    localStorage.setItem('_pz_dev_id', valid);
+    setCookie('_pz_dev_id', valid);
+    saveDeviceIdToIndexedDB(valid);
+    const devLabelEl = document.getElementById('deviceIdLabel');
+    if (devLabelEl) devLabelEl.innerText = valid;
+}
+
+async function getCapacitorHardwareDeviceId() {
+    try {
+        const capDevice = window.Capacitor?.Plugins?.Device;
+        if (!capDevice || typeof capDevice.getId !== 'function') return '';
+        const res = await Promise.race([
+            capDevice.getId(),
+            new Promise((resolve) => setTimeout(() => resolve(null), 1500))
+        ]);
+        return sanitizeDeviceId(res?.identifier || '');
+    } catch (err) {
+        console.log('Capacitor Device.getId недоступен:', err);
+        return '';
+    }
+}
+
+let deviceId = getStoredDeviceIdSync() || '';
 const devLabel = document.getElementById('deviceIdLabel');
-if (devLabel) devLabel.innerText = deviceId;
+if (devLabel && deviceId) devLabel.innerText = deviceId;
+
+async function initDeviceId() {
+    // 1. Сначала пробуем постоянный аппаратный ID Android через Capacitor (@capacitor/device)
+    const hardwareId = await getCapacitorHardwareDeviceId();
+    if (hardwareId) {
+        persistDeviceId(hardwareId);
+        return hardwareId;
+    }
+
+    // 2. Резервное восстановление из localStorage / Cookies / IndexedDB
+    let resolvedId = getStoredDeviceIdSync();
+    if (!resolvedId) {
+        resolvedId = await getDeviceIdFromIndexedDB();
+    }
+
+    // 3. Генерация нового ID только если ни аппаратный ID, ни резервные хранилища его не содержат
+    if (!resolvedId) {
+        resolvedId = 'EMX-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+    }
+
+    persistDeviceId(resolvedId);
+    return resolvedId;
+}
 
 function generateSignature(expireTime, planType) {
     let raw = `${deviceId}_${expireTime}_${planType}_${SECRET_SALT}`;
@@ -277,15 +418,6 @@ function generateSignature(expireTime, planType) {
         hash |= 0;
     }
     return Math.abs(hash).toString(16);
-}
-
-function setCookie(name, val) {
-    document.cookie = `${name}=${val}; max-age=315360000; path=/; SameSite=Lax`;
-}
-
-function getCookie(name) {
-    let matches = document.cookie.match(new RegExp("(?:^|; )" + name + "=([^;]*)"));
-    return matches ? decodeURIComponent(matches[1]) : null;
 }
 
 function syncIndexedDB(expireUntil, planType, trialStarted, lastTs) {
@@ -298,12 +430,17 @@ function syncIndexedDB(expireUntil, planType, trialStarted, lastTs) {
     req.onsuccess = (e) => {
         let db = e.target.result;
         let tx = db.transaction("sec", "readwrite");
-        tx.objectStore("sec").put({
+        let store = tx.objectStore("sec");
+        store.put({
+            deviceId: deviceId || '',
             expireUntil: expireUntil || 0,
             planType: planType || 'trial',
             trialStarted: trialStarted || 0,
             lastTs: lastTs || Date.now()
         }, "state");
+        if (deviceId) {
+            store.put(deviceId, "device_id");
+        }
     };
 }
 
@@ -361,6 +498,10 @@ function saveSecurityState() {
     localStorage.setItem('_pz_sig', sig);
     setCookie('_pz_exp', String(subExpireUntil));
     setCookie('_pz_plan', subPlanType);
+    if (deviceId) {
+        localStorage.setItem('_pz_dev_id', deviceId);
+        setCookie('_pz_dev_id', deviceId);
+    }
     if (trialStartedAt > 0) {
         localStorage.setItem('_pz_trial_started', String(trialStartedAt));
         setCookie('_pz_trial_started', String(trialStartedAt));
@@ -553,6 +694,10 @@ function copyDeviceId() {
 }
 
 async function checkSubscriptionStatus(isManual = false) {
+    if (!deviceId) {
+        await initDeviceId();
+    }
+
     if (!API_BASE_URL) {
         updateAttemptsUI();
         if (isManual) showToast('Сервер оплаты ещё не подключён (режим локального теста)');
@@ -586,6 +731,10 @@ async function checkSubscriptionStatus(isManual = false) {
 }
 
 async function startSubscriptionPayment(planId) {
+    if (!deviceId) {
+        await initDeviceId();
+    }
+
     if (!API_BASE_URL) {
         showToast('Оплата через ЮKassa заработает после подключения сервера (Этап 2)', 'info');
         return;
@@ -612,6 +761,146 @@ async function startSubscriptionPayment(planId) {
     } catch (err) {
         console.log('Ошибка создания платежа:', err);
         showToast('Ошибка связи с сервером оплаты', 'error');
+    }
+}
+
+// ==========================================================================
+// ПОДДЕРЖКА (ОТПРАВКА НА СЕРВЕР С РЕЗЕРВНЫМ MAILTO:)
+// ==========================================================================
+function ensureSupportModalExists() {
+    let modal = document.getElementById('supportModal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'supportModal';
+    modal.className = 'modal-overlay';
+    modal.style.cssText = 'display:none; position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:9999; align-items:center; justify-content:center; padding:16px;';
+    modal.innerHTML = `
+        <div class="modal-content" style="width:100%; max-width:420px; background:var(--bg-card, #1e293b); color:var(--text-main, #f8fafc); border:1px solid var(--border, #334155); border-radius:14px; padding:18px; box-sizing:border-box;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+                <h3 style="margin:0; font-size:17px;">💬 Поддержка eMiMax</h3>
+                <button type="button" class="btn" onclick="closeSupportModal()" style="padding:4px 10px;">✕</button>
+            </div>
+            <div style="font-size:12px; color:var(--text-muted, #94a3b8); margin-bottom:10px;">
+                ID устройства: <b id="supportDeviceIdLabel"></b>
+            </div>
+            <input id="supportContact" type="text" placeholder="Телефон, Telegram или Email для ответа" maxlength="120"
+                style="width:100%; box-sizing:border-box; padding:10px 12px; margin-bottom:10px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg-input, #0f172a); color:var(--text-main, #f8fafc); font-size:14px;">
+            <textarea id="supportMessage" rows="4" placeholder="Опишите вопрос или проблему..." maxlength="2000"
+                style="width:100%; box-sizing:border-box; padding:10px 12px; margin-bottom:12px; border-radius:8px; border:1px solid var(--border, #334155); background:var(--bg-input, #0f172a); color:var(--text-main, #f8fafc); font-size:14px; resize:vertical;"></textarea>
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+                <button type="button" class="btn" onclick="closeSupportModal()">Отмена</button>
+                <button type="button" id="supportSendBtn" class="btn btn-primary" onclick="sendSupportMessage()">Отправить</button>
+            </div>
+        </div>
+    `;
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeSupportModal();
+    });
+    document.body.appendChild(modal);
+    return modal;
+}
+
+function openSupportModal() {
+    if (document.activeElement) document.activeElement.blur();
+    const modal = ensureSupportModalExists();
+    const devEl = document.getElementById('supportDeviceIdLabel');
+    if (devEl) devEl.innerText = deviceId || '—';
+
+    modal.style.display = 'flex';
+    const contactEl = document.getElementById('supportContact') || document.getElementById('supportContactInput');
+    const msgEl = document.getElementById('supportMessage') || document.getElementById('supportMessageInput');
+    setTimeout(() => {
+        if (contactEl && !contactEl.value.trim()) {
+            contactEl.focus();
+        } else if (msgEl) {
+            msgEl.focus();
+        }
+    }, 50);
+}
+
+function closeSupportModal() {
+    const modal = document.getElementById('supportModal');
+    if (modal) modal.style.display = 'none';
+}
+
+function openSupportMailtoFallback(contact, message) {
+    const subject = `Поддержка eMiMax (${deviceId || 'без ID'})`;
+    const body =
+        `Обращение в поддержку eMiMax\n` +
+        `ID устройства: ${deviceId || 'не указан'}\n` +
+        `Контакт для ответа: ${contact || 'не указан'}\n\n` +
+        `${message}`;
+    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+async function sendSupportMessage(event) {
+    if (event && typeof event.preventDefault === 'function') {
+        event.preventDefault();
+    }
+
+    if (!deviceId) {
+        await initDeviceId();
+    }
+
+    const contactEl = document.getElementById('supportContact') || document.getElementById('supportContactInput');
+    const msgEl = document.getElementById('supportMessage') || document.getElementById('supportMessageInput');
+    const sendBtn = document.getElementById('supportSendBtn') || document.querySelector('#supportModal button[type="submit"]');
+
+    const contact = (contactEl ? contactEl.value : '').trim().slice(0, 120);
+    const message = (msgEl ? msgEl.value : '').trim().slice(0, 2000);
+
+    if (message.length < 3) {
+        showToast('Напишите сообщение (минимум 3 символа)', 'error');
+        if (msgEl) msgEl.focus();
+        return;
+    }
+
+    if (!API_BASE_URL || navigator.onLine === false) {
+        showToast('Нет интернета — открываем почтовый клиент...', 'info');
+        openSupportMailtoFallback(contact, message);
+        closeSupportModal();
+        return;
+    }
+
+    if (sendBtn) sendBtn.disabled = true;
+    showToast('Отправляем сообщение в поддержку...');
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 8000) : null;
+
+    try {
+        const resp = await fetch(`${API_BASE_URL}/feedback`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller ? controller.signal : undefined,
+            body: JSON.stringify({
+                device_id: deviceId || 'не указан',
+                contact: contact || 'не указан',
+                message
+            })
+        });
+
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) {
+            if (resp.status >= 400 && resp.status < 500 && data && data.error) {
+                showToast(data.error, 'error');
+                return;
+            }
+            throw new Error((data && data.error) || ('HTTP ' + resp.status));
+        }
+
+        if (msgEl) msgEl.value = '';
+        closeSupportModal();
+        showToast('Сообщение отправлено в поддержку!', 'success');
+    } catch (err) {
+        console.log('Ошибка отправки в поддержку, переход на mailto:', err);
+        showToast('Нет связи с сервером — открываем почтовый клиент...', 'error');
+        openSupportMailtoFallback(contact, message);
+        closeSupportModal();
+    } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (sendBtn) sendBtn.disabled = false;
     }
 }
 
@@ -1333,7 +1622,8 @@ function restoreDatabase(event) {
 }
 
 // --- ЕДИНАЯ СТАРТОВАЯ ИНИЦИАЛИЗАЦИЯ ПРИЛОЖЕНИЯ ---
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
+    await initDeviceId();
     loadSecurityState();
     checkSubscriptionStatus(false);
     if (typeof loadUserPrices === 'function') loadUserPrices();
